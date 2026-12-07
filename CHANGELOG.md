@@ -2,6 +2,29 @@
 
 Notable changes to this project, newest first.
 
+## 0.3.1 - 2026-12-06
+
+### Changed
+
+- Property-based tests (`hypothesis`) now cover `feed_read.feed_items`, `film_scan.newest_films`,
+  and `book_scan.newest_books` over arbitrary and structured feed inputs.
+- `book_scan`'s documentation and `README.md` now describe Goodreads' shelf widget order
+  accurately as date added to the read shelf, newest first, rather than finishing order.
+- The bundled `bounded_run` library adds a whole-tree memory bound (`memory_limit=`), a
+  streaming entry point (`stream_bounded`), and tighter tree-kill and watchdog handling.
+
+### Fixed
+
+- `feed_read.feed_items` now converts `LookupError` (raised when an XML declaration names an
+  unknown codec or a non-text codec such as `rot13` or `zlib`) into `ValueError` with a static
+  message, so it no longer escapes the adapters' error handling as a traceback.
+- `book_scan`'s RSS parser now accepts only a single ASCII digit `1` to `5` as a rating,
+  matching the library CSV export's rule; `0`, out-of-range numbers, underscores, and non-ASCII
+  digits record as `null` instead of reaching the output.
+- `README.md`'s test-runner shell loop now uses `rc` instead of `status`, which is a read-only
+  built-in variable in `zsh`.
+- Portability fixes across the test suites and bundled utilities for Linux and Windows.
+
 ## 0.3.0 - 2026-11-17
 
 ### Added

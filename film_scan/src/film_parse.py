@@ -179,6 +179,7 @@ def _record(item: ET.Element) -> FilmRecord | None:
     )
 
 
+# fuzz-target
 def newest_films(
     items: list[ET.Element],
     count: int,

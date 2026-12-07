@@ -147,8 +147,8 @@ book_scan: wrote 3 book(s), newest The Lantern Keeper
 Exit code `0`. What you should see in `expected_books_from_widget.json`:
 
 - Three records in the widget's own order, "The Lantern Keeper", "Rook's Gambit", and
-  "Café Nights": a widget run never re-sorts, because the widget's order is the member's
-  finishing order (`book_scan.md`, "The shelf widget: a third source").
+  "Café Nights": a widget run never re-sorts, because the widget's order, date added to
+  the read shelf, is the card's order (`book_scan.md`, "The shelf widget: a third source").
 - Every `read` is `null`, and the confirmation line names no date: the widget gives no
   read date.
 - Every `year` and `cover` is `null`: the widget gives neither (its 75px thumbnail is

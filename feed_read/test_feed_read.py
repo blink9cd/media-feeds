@@ -40,6 +40,7 @@ _MIN_TESTS_BY_FILE: dict[str, int] = {
     # module-level constant) and no write, and reporting a read it cannot name.
     "test_feed_read_env_declared.py": 3,
     "test_feed_read_fetch.py": 5,
+    "test_feed_read_fuzz.py": 4,
     "test_feed_read_gone.py": 3,
     "test_feed_read_items.py": 9,
     "test_feed_read_values.py": 11,

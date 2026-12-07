@@ -162,6 +162,7 @@ class _DoctypeRefusingBuilder(ET.TreeBuilder):
         raise ValueError("refusing to parse XML with a DOCTYPE declaration")
 
 
+# fuzz-target
 def feed_items(body: bytes) -> list[ET.Element]:
     """Every `<item>` in an RSS body, in document order.
 
@@ -169,16 +170,27 @@ def feed_items(body: bytes) -> list[ET.Element]:
     rather than raising: the adapter then writes nothing, so a failed refresh keeps the
     last good record. Genuinely malformed XML does raise: that is a broken fetch, not
     an empty feed, and the caller reports it. So does a DOCTYPE-bearing body, from
-    `_DoctypeRefusingBuilder`, whichever encoding it arrives in.
+    `_DoctypeRefusingBuilder`, whichever encoding it arrives in, and so does a body
+    whose XML declaration names an encoding Python cannot decode text with. Every one
+    of those is a `ValueError`, the one exception this function raises for any body.
     """
     # The builder's ValueError is not an ET.ParseError, so it passes through the
-    # except below with its own message, as the guard's callers expect.
+    # excepts below with its own message, as the guard's callers expect.
     try:
         root = ET.fromstring(
             body, parser=ET.XMLParser(target=_DoctypeRefusingBuilder())
         )
     except ET.ParseError as exc:
         raise ValueError(f"not parseable as XML: {exc}") from exc
+    except LookupError as exc:
+        # expat hands a declared encoding it does not know to Python's codec registry,
+        # which raises LookupError for a name it lacks or for a codec that is not a
+        # text encoding (rot13, zlib). Found by the property tests: it escaped every
+        # adapter's except clause as a traceback. The name is
+        # the feed's own text, so the message does not repeat it.
+        raise ValueError(
+            "not parseable as XML: its declared encoding is not a text codec"
+        ) from exc
     channel = root.find("channel")
     if channel is None:
         return []

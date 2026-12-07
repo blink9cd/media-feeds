@@ -14,6 +14,7 @@ ordered by date added). The shared `feed_read` library supplies the RFC-822 date
 from __future__ import annotations
 
 import datetime as dt
+import re
 import sys
 import xml.etree.ElementTree as ET
 from pathlib import Path
@@ -28,6 +29,11 @@ sys.path += [
 import feed_read
 from book_sources import BookRecord, Candidate, fill_from_pages, pick_newest
 from goodreads_cover import PageLookup, no_page, usable_cover
+
+
+#: A rating a card can show: one ASCII digit from 1 to 5. The feed writes "0" for an unrated
+#: book, which this leaves out, so it maps to None with every other value outside the range.
+_RATING = re.compile(r"[1-5]", re.ASCII)
 
 
 def _cover(item: ET.Element) -> str | None:
@@ -51,20 +57,19 @@ def _cover(item: ET.Element) -> str | None:
 
 
 def _rating(item: ET.Element) -> int | None:
-    """The member's rating 1-5, or None when unrated.
+    """The member's rating 1-5, or None when unrated or anything else.
 
     Goodreads writes "0" for an unrated book, which must become None rather than a
-    zero-star card. Written as a statement-form if/else rather than `value if value
-    else None`: a conditional expression emits no branch arcs under coverage.py, so
-    its untested side would stay invisible at a truthful 100%.
+    zero-star card. Matched against `_RATING` rather than read with `int()`, which
+    also accepts `99`, `-3`, `1_0` and non-ASCII digits: the property test found each
+    reaching the record, where the card has five stars to fill.
+    The same rule as the library export's `goodreads_csv._rating`, so a book rates
+    the same from either source.
     """
-    try:
-        value = int((item.findtext("user_rating") or "").strip())
-    except ValueError:
+    raw = (item.findtext("user_rating") or "").strip()
+    if _RATING.fullmatch(raw) is None:
         return None
-    if value:
-        return value
-    return None
+    return int(raw)
 
 
 def _year(item: ET.Element) -> str | None:
@@ -129,6 +134,7 @@ def shelf_candidates(items: list[ET.Element]) -> list[Candidate]:
     ]
 
 
+# fuzz-target
 def newest_books(
     items: list[ET.Element],
     count: int,

@@ -191,6 +191,20 @@ These are two different failure shapes and the caller needs to tell them apart:
   decides what to do. `ValueError` rather than letting `ET.ParseError` escape directly:
   callers of a shared library should not need to import `xml.etree.ElementTree`
   themselves just to catch its errors.
+- **A declared encoding Python cannot decode text with**: expat hands an encoding name
+  it does not know to Python's codec registry, which raises `LookupError` for a name it
+  lacks (`encoding="no-such-codec"`) or for a codec that is not a text encoding
+  (`rot13`, `zlib`). That is the same "the fetch is broken" case, so it becomes the same
+  `ValueError`, with a message that does not repeat the feed's own encoding name. Before
+  the conversion it escaped every adapter's `except (OSError, ValueError, ...)` as a
+  traceback; the property tests found it.
+
+`feed_items` carries a `# fuzz-target` marker, and `tests/test_feed_read_fuzz.py` holds its
+properties: arbitrary bytes, structured near-RSS documents (thousands of nesting levels and
+attributes, entity-like text, any declared encoding, UTF-8, UTF-16 and Latin-1 transport),
+and a DOCTYPE in every position. Each allows `ValueError` and nothing else, and a prolog
+DOCTYPE must be refused by the guard's own message, not by some other parse failure. The
+falsifiers found so far are kept as `@example` seeds on `test_fuzz_feed_items`.
 
 ## The entity-expansion guard
 

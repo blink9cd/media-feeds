@@ -3,8 +3,8 @@
 Private to `book_scan/`: the sibling `book_scan.py` primary script is this module's
 only importer, and re-exports everything `tests/` needs as `book_scan.<name>`.
 
-Why the widget: it is a public, credential-free page that lists the read shelf in
-the account holder's finishing order, so the card needs no hand export. Measured
+Why the widget: it is a public, credential-free page that lists the read shelf,
+newest added first (not newest read), so the card needs no hand export. Measured
 2026-10-28, with honest requests: `/review/custom_widget/<user_id>` answers `text/javascript`
 that sets one single-quoted string, `var widget_code = '...'`, to server-rendered
 HTML (escaping `'`, `"`, `/`, and newline with a backslash). The HTML holds one

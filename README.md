@@ -87,7 +87,7 @@ own poster images refuse scripted requests, so the feed cannot supply one
 `book_scan` has four sources, chosen by `--source` or `BOOK_SCAN_SOURCE`:
 
 - `widget` reads the shelf widget Goodreads offers for embedding in a blog: public, with no
-  account or key, and fixed at the shelf's five most recently read books.
+  account or key, and fixed at the five books most recently added to the read shelf.
 - `csv` reads the newest `.csv` in a folder (`--csv-dir` or `BOOK_SCAN_CSV_DIR`) holding
   library exports made by hand (My Books, then Import and export).
 - `rss` reads the shelf RSS. It is still the default, but since 2026-10-28 Goodreads has
@@ -116,11 +116,11 @@ fails too; the parentheses keep that `exit` from closing your own shell:
 
 ```bash
 (
-  status=0
+  rc=0
   for suite in */test_*.py; do
-    python "$suite" || { echo "FAILED: $suite" >&2; status=1; }
+    python "$suite" || { echo "FAILED: $suite" >&2; rc=1; }
   done
-  exit "$status"
+  exit "$rc"
 )
 ```
 

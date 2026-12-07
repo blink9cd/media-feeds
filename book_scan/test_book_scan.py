@@ -33,6 +33,7 @@ _SUITE_DIR = _HERE / "tests"
 # compare discovery against itself and pass for an empty suite.
 _MIN_TESTS_BY_FILE: dict[str, int] = {
     "test_book_scan_parse.py": 21,
+    "test_book_scan_rss_fuzz.py": 1,
     "test_book_scan_cli.py": 31,
     "test_book_scan_count.py": 9,
     "test_book_scan_failures.py": 5,

@@ -33,6 +33,7 @@ _MIN_TESTS_BY_FILE: dict[str, int] = {
     "test_film_scan_cli.py": 22,
     "test_film_scan_count.py": 5,
     "test_film_scan_failures.py": 5,
+    "test_film_scan_fuzz.py": 1,
     "test_film_scan_identity.py": 7,
     "test_film_scan_tmdb_lookup.py": 20,
     "test_film_scan_tmdb_poster.py": 11,

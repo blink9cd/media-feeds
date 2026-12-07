@@ -293,7 +293,10 @@ set, and `main` refuses with a usage error when neither is.
 feed-to-record path with no network call at any boundary; see that file for the real,
 captured command and output.
 `tests/test_parse.py` covers the parsing functions directly (`diary_entries`,
-`newest_films`, and its two lookups); `tests/test_film_scan_tmdb_lookup.py` covers the
+`newest_films`, and its two lookups), and `newest_films` carries a `# fuzz-target`
+marker whose property test, in `tests/test_film_scan_fuzz.py`, feeds it items with every
+field generated freely and checks the records stay finite, ISO-dated, newest first, and
+strict JSON; `tests/test_film_scan_tmdb_lookup.py` covers the
 TMDB request, the id and `poster_path` rules, and the answer's parse, with property
 tests; `tests/test_film_scan_tmdb_poster.py` covers the poster as the CLI records and
 reports it (the token, the degrade path, the offline path);

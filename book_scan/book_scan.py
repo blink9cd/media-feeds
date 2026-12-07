@@ -456,7 +456,7 @@ def main(
     if isinstance(gathered, int):
         return gathered
     if source == "widget":
-        # The widget lists books in finishing order and gives no read date: no re-sort.
+        # The widget lists books newest added first and gives no read date: no re-sort.
         chosen = gathered[: args.count]
     else:
         chosen = pick_newest(gathered, args.count)

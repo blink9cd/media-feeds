@@ -22,6 +22,7 @@ from bounded_fetch import (
     build_opener,
     build_request,
     fetch_url,
+    get_no_follow_url,
     head_url,
     https_url_or_none,
     read_body,
@@ -36,6 +37,7 @@ fetch_url(url, timeout, headers)  # build_request -> build_opener().open -> read
 build_no_follow_opener()  # urllib's opener, following no redirect at all
 answer_head(open_response)  # a HeadAnswer from a 2xx or 3xx; HTTPError otherwise
 head_url(url, timeout, headers)  # a HEAD through the no-follow opener -> HeadAnswer
+get_no_follow_url(url, timeout, headers)  # the same as a GET, its body never read
 HeadAnswer(status, location)  # frozen: the status, and a 3xx's Location as sent
 DEFAULT_TIMEOUT_SECONDS  # 15.0: a default for callers, per socket operation
 BODY_LIMIT_BYTES  # 4 MiB
@@ -52,7 +54,7 @@ a redirect to a scheme it will not follow at all (`file:`, `data:`) raises its
 URL. `HTTPError` is an `OSError`, so a caller's `except (OSError, ValueError)` around a
 fetch catches every one of them.
 
-## A HEAD that does not follow a redirect
+## A HEAD, or a GET that reads no body, that does not follow a redirect
 
 `head_url(url, timeout, headers)` sends a HEAD for `url` and returns a `HeadAnswer`
 without following any redirect. It is for a caller whose answer IS the redirect: a site
@@ -69,6 +71,12 @@ caller wants to know and the page itself is never needed.
 - **A refused URL or header** raises `build_request`'s `ValueError` before any
   connection is opened; a transport failure raises its `OSError`.
 
+`get_no_follow_url(url, timeout, headers)` is the same request as a GET, for a site whose
+front end refuses HEAD but still answers a GET with the redirect. Its answer, errors and
+refusals are `head_url`'s, and it reads no body either: `answer_head` closes the response
+once its status and headers are in, so only what the server sent before the close
+crosses the wire, and a 3xx usually carries no body at all.
+
 `build_request(url, headers, method="HEAD")` builds the request, under every rule below
 for the URL and the headers; it accepts `"GET"` (the default) and `"HEAD"` and raises
 `ValueError` for any other method. `build_no_follow_opener()` is urllib's default opener
@@ -84,7 +92,7 @@ cookie handler, so nothing a server sets is kept or sent back. `answer_head(open
 turns what the opener returns or raises into the answer above, closing every response
 and every error first (a HEAD answer has no body, and its parsed headers stay readable
 after the close). It is unit-tested with fakes in place of `opener.open`, which is the
-one line of `head_url` excluded from coverage, for the reason the network-seam section
+one line of `head_url` and `get_no_follow_url` excluded from coverage, for the reason the network-seam section
 below gives.
 
 ## Only an https URL with a host is requested
@@ -214,8 +222,8 @@ response and `io.BytesIO` both provide.
 
 ## The network seam, and why it is not mocked
 
-`fetch_url` is one of the two functions here that open a connection (`head_url`'s
-`opener.open` is the other, excluded the same way), and it is excluded from
+`fetch_url` is one of the three functions here that open a connection (`head_url`'s
+and `get_no_follow_url`'s `opener.open` are the others, excluded the same way), and it is excluded from
 coverage (`# pragma: no cover`, with the reason beside it) rather than mocked: a mocked
 `opener.open` proves only that the mock was called correctly, never that a genuine HTTPS
 response comes back readable. The halves either side of it are unit-tested on their own:

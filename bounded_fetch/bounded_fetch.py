@@ -1,6 +1,6 @@
 """A hardened HTTPS GET and HEAD, bounded in what they may open, send, and read back.
 
-The HEAD reports a redirect instead of following it.
+The HEAD, and a GET that reads no body, report a redirect instead of following it.
 
 One rule for which URLs may be requested at all (`https_url_or_none`), one place a
 request is built (`build_request`, which refuses everything that rule refuses and any
@@ -8,10 +8,10 @@ header that would break the request's framing), and one bounded body read
 (`read_body`, capped in size and in time). `fetch_url` chains the three around an
 opener from `build_opener`, whose redirect handler follows only https and keeps the
 caller's headers in their origin; it is the ONE network seam, which every unit test
-leaves alone: the pieces either side of it are tested on their own. `head_url` is
-the second seam: a HEAD through an opener from `build_no_follow_opener`, whose
-redirect handler follows nothing, with `answer_head` turning what comes back into a
-`HeadAnswer`.
+leaves alone: the pieces either side of it are tested on their own. `head_url` and
+`get_no_follow_url` are the other two seams: a HEAD, or a GET whose body is never read,
+through an opener from `build_no_follow_opener`, whose redirect handler follows nothing,
+with `answer_head` turning what comes back into a `HeadAnswer`.
 
 A pure library: no CLI, no `__main__`, standard library only. Each caller decides its
 own headers (a User-Agent a vendor requires, a bearer token) and its own timeout; this
@@ -454,6 +454,24 @@ def head_url(url: str, timeout: float, headers: Mapping[str, str]) -> HeadAnswer
     # end-to-end test. `build_request`, the opener and `answer_head` ARE unit-tested;
     # only opening the connection is excluded.
     request = build_request(url, headers, method="HEAD")  # pragma: no cover
+    opener = build_no_follow_opener()  # pragma: no cover
+    return answer_head(
+        lambda: opener.open(request, timeout=timeout)  # pragma: no cover
+    )  # pragma: no cover
+
+
+def get_no_follow_url(
+    url: str, timeout: float, headers: Mapping[str, str]
+) -> HeadAnswer:
+    """GET `url` as `head_url` HEADs it: no redirect followed, and no body read.
+
+    For a site whose front end refuses HEAD but still answers a GET with the same
+    redirect. The answer, the errors and the refusals are `head_url`'s, and the
+    response is closed once its status and headers are in, so a 2xx's body is
+    never read: only what the server sent before the close crosses the wire.
+    """
+    # Not covered: the real network seam, for `head_url`'s reason above.
+    request = build_request(url, headers, method="GET")  # pragma: no cover
     opener = build_no_follow_opener()  # pragma: no cover
     return answer_head(
         lambda: opener.open(request, timeout=timeout)  # pragma: no cover

@@ -4,7 +4,7 @@ Read a member's Goodreads books, from the public shelf RSS feed, a hand-exported
 CSV, both, or Goodreads' shelf widget (`--source`; see "The library export: a second
 source" and "The shelf widget: a third source" below), pick the `--count` most recently
 read books (from the widget, its first `--count` books in the widget's own order, which
-is the member's finishing order), and write `src/data/books.json`. Run by hand whenever
+is the order the books were added to the read shelf), and write `src/data/books.json`. Run by hand whenever
 the record should be refreshed, never as a build step and never at page-view time.
 This tool writes records and nothing else. No card rendering lives here: the page reads
 `books.json` for itself.
@@ -182,9 +182,13 @@ invented.
 
 ### How a widget run behaves
 
-- **Order: the widget's order is the member's finishing order, newest first.** It
-  was confirmed against the five books the widget returned, and it ranks the card: a
-  widget run takes the first `--count` books as given and never re-sorts.
+- **Order: the widget's order is date added to the read shelf, newest first, not date
+  read.** An early check against five books matched finishing order only because each had
+  been added when it was finished; a 2026-11-22 import test put two books read years
+  earlier (one undated) at the top. It ranks the card: a widget run takes the first
+  `--count` books as given and never re-sorts, so a book shelved late takes the card. A
+  bulk import keeps the card only if it backdates each row's `Date Added`, which the
+  import honors. The widget also caches: it listed deleted books the next day.
 - **Read date: null.** A widget book has no read date, so its record's `read` is
   `null`, and the site's books schema does not require one. The card never shows the
   date, so nothing visible changes. Two alternatives would be worse: stamping the date
@@ -231,6 +235,13 @@ read out of order) lands near the top of the feed.
 record; nothing here trusts the vendor's own ordering. This is also _why_ `--window`
 defaults wider than the requested `--count` (see "Why `--window` defaults to 50, not
 the count requested" below).
+
+The feed is a third party's text, so `newest_books` carries a `# fuzz-target` marker and a
+property test (`tests/test_book_scan_rss_fuzz.py`): over items with every field generated
+freely it never raises, and its records keep whole-star ratings 1 to 5, ISO read dates
+newest first, https covers only, and strict JSON. It found the feed's `user_rating` read
+with `int()`, so `99`, `-3` and `1_0` reached the record; the rating is now one ASCII digit
+from 1 to 5, the library export's rule, and anything else, `0` included, is unrated.
 
 ## `--count`: how many books to record
 
