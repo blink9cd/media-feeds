@@ -23,6 +23,7 @@ wait and the post-kill re-read. Standard library only.
 from __future__ import annotations
 
 import functools
+import math
 import subprocess
 import sys
 import time
@@ -53,7 +54,7 @@ _Stream = TypeVar("_Stream", str, bytes)
 #: sleeps. macOS's CLOCK_MONOTONIC counts sleep (``time.monotonic()`` there is CLOCK_UPTIME_RAW,
 #: which does not). Linux's CLOCK_MONOTONIC stops in suspend, and CLOCK_BOOTTIME is the one
 #: that counts it. Held as names and read with getattr because typeshed declares each constant
-#: for some platforms only, and this file is type-checked as win32, linux and darwin.
+#: for some platforms only, and this file is type-checked as win32, linux, and darwin.
 _SLEEP_INCLUSIVE_CLOCKS = {"darwin": "CLOCK_MONOTONIC", "linux": "CLOCK_BOOTTIME"}
 
 #: The attribute the drain's interrupt path sets on the interrupt it has already acted on, so
@@ -86,7 +87,7 @@ def refuse_clock_with_stdin(
     """Raise ValueError when *clock* is given with non-empty *stdin_data*; call before spawning.
 
     The sliced wait retries ``communicate``, and a retry may not pass the input again. On CPython
-    3.12 and earlier (the 3.9, 3.10 and 3.12 sources) the POSIX drain arms the stdin pipe only
+    3.12 and earlier (the 3.9, 3.10, and 3.12 sources) the POSIX drain arms the stdin pipe only
     for a truthy ``input`` argument, so a retry never writes what the first slice could not; 3.14
     resumes from the input it kept. Input larger than the pipe buffer would stall the child until
     the deadline, and the kill would read as a spurious timeout. Empty input is only an EOF.
@@ -96,15 +97,22 @@ def refuse_clock_with_stdin(
 
 
 def refuse_bad_call(
-    argv: Sequence[str], clock: Clock | None, stdin_data: str | bytes | None
+    argv: Sequence[str],
+    timeout: float,
+    clock: Clock | None,
+    stdin_data: str | bytes | None,
 ) -> None:
-    """Every check a run makes before spawning: a ``str`` or ``bytes`` *argv*, then the clock.
+    """Every check a run makes before spawning: *argv*, *timeout*, then the clock.
 
     A string argv raises TypeError. ``list(argv)`` would split it one character per argument,
-    so ``"ls -l"`` would try to run a program named ``l``. Then :func:`refuse_clock_with_stdin`.
+    so ``"ls -l"`` would try to run a program named ``l``. A non-finite or non-positive
+    *timeout* raises ValueError before spawning so no child is orphaned. Then
+    :func:`refuse_clock_with_stdin`.
     """
     if isinstance(argv, (str, bytes)):
         raise TypeError("argv must be a sequence of arguments, not a str or bytes")
+    if not math.isfinite(timeout) or timeout <= 0:
+        raise ValueError("timeout must be a positive finite number")
     refuse_clock_with_stdin(clock, stdin_data)
 
 

@@ -44,7 +44,7 @@ folders share a parent: keep them side by side.
 
 ## API
 
-### `run_bounded(argv, *, timeout, cwd=None, env=None, stdin_text=None, kill_tree_fn=kill_tree, clock=None, hide_window=False, inherit_stderr=False, memory_limit=None, tree_observer=None)`
+### `run_bounded(argv, *, timeout, cwd=None, env=None, stdin_text=None, kill_tree_fn=kill_tree, clock=None, hide_window=False, inherit_stderr=False, memory_limit=None, tree_observer=None, cpu_observer=None)`
 
 Runs `argv` capturing text output; returns `subprocess.CompletedProcess[str]`. `argv` is a
 sequence of arguments: a `str` or `bytes` raises `TypeError` before anything is spawned, because
@@ -70,6 +70,10 @@ killed too and `MemoryWatchFailed` is raised. `tree_observer`, a `TreeObserver`,
 with how many processes that watchdog saw in the tree and the child's pid, so it needs
 `memory_limit`. See *Memory bound* below.
 
+`cpu_observer`, a `CpuObserver`, is filled in with the CPU seconds (user + sys) the child used,
+read from its reap, however the run ended. Callers that do not pass it see no change. See
+*The child's CPU time* below.
+
 `hide_window=True` starts the child with no console window on Windows (`CREATE_NO_WINDOW`, added
 to the `CREATE_SUSPENDED` every child gets there), and is ignored elsewhere. It exists for a
 caller running under `pythonw.exe`, which has no console: Windows gives a console-subsystem child
@@ -90,11 +94,11 @@ pass it only for a child whose output you trust. And a parent with no stderr of 
 such as one run by `pythonw.exe`, has none to hand on, so the child's writes there go
 nowhere.
 
-### `run_bounded_bytes(argv, *, timeout, cwd=None, env=None, stdin_bytes=None, kill_tree_fn=kill_tree, clock=None, hide_window=False, memory_limit=None, tree_observer=None)`
+### `run_bounded_bytes(argv, *, timeout, cwd=None, env=None, stdin_bytes=None, kill_tree_fn=kill_tree, clock=None, hide_window=False, memory_limit=None, tree_observer=None, cpu_observer=None)`
 
 Binary-mode sibling; returns `subprocess.CompletedProcess[bytes]`. Pass `stdin_bytes` to feed the
 child's stdin; without it the child gets `DEVNULL`, as above, and `argv`, `clock`,
-`hide_window`, `memory_limit` and `tree_observer` mean what they do there.
+`hide_window`, `memory_limit`, `tree_observer` and `cpu_observer` mean what they do there.
 Kept a separate named function rather than a `text=` switch so each has one reason to exist and
 mypy needs no `@overload`.
 
@@ -379,14 +383,10 @@ from the same `_KERNEL32_SIGNATURES` table the Windows binding applies. The call
 argument marshaling and the structure sizes are therefore checked on macOS and Linux too; only the
 binding itself is Windows-only.
 
-The Windows half was not split into a `src/` module. That split was weighed and declined,
-because every project that type-checks an importer would need a new `mypy_path` entry for it.
-The drain later moved to `src/` anyway, when the opt-in clock changed how it waits (below), and
-those entries were added then. The Windows half stays in `bounded_run.py`: the drain split is a
-seam between waiting and spawning, while the Windows half is part of the spawning. Only its
-transcription of the Win32 headers moved, to `src/boundedrun_kernel32.py`: the structure layouts
-and the kernel32 function table, which have no behavior of their own. `bounded_run` re-exports
-them under their old names.
+The Windows half stays in `bounded_run.py` rather than moving into `src/`: the drain split
+separates waiting from spawning, while the Windows half is part of spawning. Only the Win32
+structure layouts and kernel32 function table (which have no behavior of their own) live in
+`src/boundedrun_kernel32.py`, re-exported from `bounded_run` under their original names.
 
 ## Memory bound
 
@@ -419,7 +419,7 @@ outlast that reap (`drain_watched`'s docstring weighs what that kill could then 
 "Went away" is narrow, so the bound cannot fail open by misreading a denial as an exit. On
 macOS only `ESRCH` means gone; every libproc call clears `errno` first and reads it after,
 and any other failure (`EPERM` above all) raises. On Linux a process is gone only once its
-`/proc/<pid>` folder is: a `statm`, `stat` or thread `children` file that cannot be read while
+`/proc/<pid>` folder is: a `statm`, `stat`, or thread `children` file that cannot be read while
 its process (or thread) is still listed raises. The run's own child is held to more: it is gone
 only once the run has reaped it, so a reader that cannot see its folder while it is unreaped (a
 `/proc` that does not hold it, such as an empty directory or another pid namespace's mount,
@@ -456,7 +456,7 @@ failed, the call was refused first, or the child started but containing it (putt
 Windows job) raised before its watchdog was made, so that error is raised with no pid named.
 The return value stays a `CompletedProcess`, which
 holds no pid, so every existing caller is unchanged. It exists for a caller that must name each
-child afterwards, a crash-report claim, say: the pid is free for reuse once the run has ended,
+child afterward, a crash-report claim, say: the pid is free for reuse once the run has ended,
 so it names the child only beside the time it ran, which the caller measures itself.
 
 The value must be a positive `int`; anything else (`0`, a negative, a `float`, a `bool`) raises
@@ -470,7 +470,7 @@ The value must be a positive `int`; anything else (`0`, a negative, a `float`, a
 | Anything else | Refused: `ValueError` before spawning | No reader |
 
 **Why a watchdog, not a resource limit.** On macOS 27.2, `setrlimit` refuses any lowered
-`RLIMIT_DATA` or `RLIMIT_AS` with `EINVAL` (256 MiB, 8 GiB and 64 GiB tried, from Python and
+`RLIMIT_DATA` or `RLIMIT_AS` with `EINVAL` (256 MiB, 8 GiB, and 64 GiB tried, from Python and
 from C), so the kernel offers no bound to set. Linux honors `RLIMIT_AS`, but a breach there
 makes `malloc` return NULL, and a tool that then exits cleanly non-zero is indistinguishable
 from one that rejected its input. A parent-side watchdog that kills and raises gives one
@@ -522,6 +522,40 @@ no-kill-once-reaped check;
 `tests/test_root_unreadable.py` pins an unseen, unreaped child as a failed watch, a zombie child
 as none, and the reap race's grace.
 
+## The child's CPU time
+
+Pass a `CpuObserver()` as `cpu_observer=` to `run_bounded` or `run_bounded_bytes`, and after
+the run (returned or raised) its `seconds` is `ru_utime + ru_stime` from `os.wait4`'s rusage
+for the direct child. It exists for a caller timing a child on a loaded machine: wall time
+there is mostly waiting for a core, and the CPU seconds do not move with load.
+
+**It includes the descendants the child waited for.** Measured live on macOS
+(`tests/test_cpu_observer.py`), with a child that burns 0.3 s of CPU: alone it reported
+0.302 s; run by a child that waits for it, 0.341 s (the waiting child's own start included);
+under `nice -n 5`, 0.302 s. So a wrapper that runs the real program and waits for it (`nice`,
+`caffeinate`, `sandbox-exec`) reports the program's CPU, not its own near-zero. A descendant the
+child did *not* reap before exiting is not counted: one left running at the child's exit
+reported 0.036 s against its 0.3 s burn. POSIX defines `wait4`'s figure this way; only macOS has
+been measured.
+
+**When it stays `None`.** It is filled in at the reap, on every ending that reaps: a normal
+exit, a timeout kill, a memory-limit kill, an interrupt during the drain. It stays `None` when
+no reap happened here: a call refused before spawning, an interrupt before the drain began, a
+kill whose bounded reap expired, a child some other code reaped first (CPython's own handling,
+exit code 0, then stands), and on Windows, which has no `wait4`. `stream_bounded` takes no
+observer.
+
+**How the reap is read, and why that way.** `Popen` reaps with `os.waitpid`, which discards the
+rusage, and does so inside `communicate`, so no caller can reap first. Every POSIX `Popen.wait`
+goes through one private method, `_try_wait`; `src/boundedrun_cpu.py` shadows it on the one
+instance, only when an observer was passed, with an `os.wait4` that returns exactly what
+`waitpid` would have and keeps the rusage. No bound, kill, or wait changes. `_try_wait` is
+CPython-private (present from 3.3 through 3.14); a CPython without it leaves the observer
+`None` rather than failing the run, and a test asserts the seam exists so such an interpreter
+fails the suite first. The process-wide alternative, a `RUSAGE_CHILDREN` delta around the run,
+was rejected: any other child this process reaps meanwhile (the POSIX tree kill runs one) would
+be counted as this one's.
+
 ## Measuring the bound on a clock that counts sleep
 
 `Popen.communicate(timeout=...)` measures on `time.monotonic()`. On macOS that clock stops while
@@ -548,21 +582,19 @@ bounded_run.run_bounded(argv, timeout=7200, clock=bounded_run.sleep_inclusive_cl
   not pass, so input larger than the pipe buffer would stall until the deadline and be killed as
   a spurious timeout.
 
-The wait lives in `src/boundedrun_drain.py`, a private module: how long to wait, on which clock,
-and the kill-then-reread order. The POSIX tree kill lives in `src/boundedrun_posix_tree.py`, a
-second one, and the registry of running children `kill_live_trees` reads in
-`src/boundedrun_live.py`, a third. The `Popen` call itself, and the registration on the statement
-after it (property 8), live in `src/boundedrun_spawn.py`, a fourth. Each was split out to keep
-`bounded_run.py` to a reviewable length. `bounded_run.py` keeps Windows job containment and
-`kill_tree`, which picks between it and the POSIX tree kill; the spawn's `creationflags` live
-in `src/boundedrun_spawn_flags.py`, a fifth. `tests/test_live_registry.py` pins the
+The wait logic (how long to wait, on which clock, and the kill-then-reread order) lives in
+`src/boundedrun_drain.py`, the POSIX tree kill in `src/boundedrun_posix_tree.py`, the registry of
+running children that `kill_live_trees` reads in `src/boundedrun_live.py`, the `Popen` call and
+immediate registration (property 8) in `src/boundedrun_spawn.py`, and the spawn `creationflags`
+helper in `src/boundedrun_spawn_flags.py`. `bounded_run.py` holds Windows job containment and
+`kill_tree`, which chooses between it and the POSIX tree kill. `tests/test_live_registry.py` pins the
 registry's bookkeeping with fakes, and kills a real child and grandchild mid-run, probing that
 both are gone. The memory watchdog (*Memory bound*) lives in `src/boundedrun_memory.py`, and the
 tree walk and its two platform readers in `src/boundedrun_memread.py`, and the check that the
 reader can see the unreaped child at all in `src/boundedrun_rootwatch.py`. The order a
 capturing run's drain follows (contain, wait under the bounds, release) lives in
 `src/boundedrun_contained.py`, with the containment passed in from `bounded_run.py`, and the
-streaming entry point's child, its deadline thread and its ending in `src/boundedrun_stream.py`.
+streaming entry point's child, its deadline thread, and its ending in `src/boundedrun_stream.py`.
 
 ## Proving the POSIX branch
 
@@ -588,10 +620,9 @@ refuses.
 
 The job-object path was written on a macOS host with no Windows machine available. Its
 verification is this folder's suite run under coverage on a Windows CI runner
-(`windows-latest`): a run on 2026-11-03 gated the folder green at 100% branch coverage with
-the `only-on win32` lines counted, and a run on 2026-11-13 re-gated it green at 100% on that
-day's code. The gate log shows the unit's verdict,
-not each test's, so the live rows below rest on one more fact: none of the three live classes has
+(`windows-latest`): runs on 2026-11-03 and 2026-11-13 passed at 100% branch coverage with the
+`only-on win32` lines counted. The CI log records the suite-level result rather than each
+individual test, so the live rows below rest on one more fact: none of the three live classes has
 a skip path (no decorator, no `setUp` skip, no environment switch), so a passing unit means each of
 them ran and passed. What is established, and where:
 
@@ -603,7 +634,7 @@ them ran and passed. What is established, and where:
 | The exited-leader live test (`LiveExitedLeaderTests`) | Windows CI: passed, 2026-11-03 | the grandchild is gone after the timeout; the regression test for property 5 |
 | The unregistered-tree live test (`LiveUnregisteredTreeTests`) | Windows CI: passed, 2026-11-03 | the `taskkill` fallback, now reached only for a pid this module did not start |
 | The nested-session live test (`LiveNestedSessionTreeTests`) | Windows CI: passed, 2026-11-03 | the `taskkill` fallback across a nested run's job, since the test starts the outer child itself; a registered job holding a nested one is still documented behavior, not a run |
-| Coverage of the `only-on win32` lines | Windows CI: 100%, 2026-11-03 | the real binding, resume and last-error reader execute |
+| Coverage of the `only-on win32` lines | Windows CI: 100%, 2026-11-03 | the real binding, resume, and last-error reader execute |
 
 The pre-job-object Windows exited-leader behavior was never measured: *Measured behavior* keeps
 its `taskkill` explanation labeled as analysis.

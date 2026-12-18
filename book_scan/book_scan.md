@@ -20,9 +20,11 @@ all. See "Where the user id comes from" below for why that form is the one to
 prefer on the operator's machine.
 
 Run from the site's root, the directory holding `src/data/`, because `--output`'s
-default is relative to the working directory. This fetches
-`https://www.goodreads.com/review/list_rss/<user_id>?shelf=read&per_page=50`, picks
-the `--count` books (default `1`) with the newest `read` dates, and writes them to
+default is relative to the working directory. By default (`--source widget`) this fetches
+Goodreads' public shelf widget (with `--source rss`, it fetches
+`https://www.goodreads.com/review/list_rss/<user_id>?shelf=read&per_page=50`), picks
+the `--count` books (default `1`), newest added for the widget or newest `read` date
+for `rss`/`csv`/`both`, and writes them to
 `--output` as a JSON array, always an array, even at the default count of one (see
 "`--count`: how many books to record" below). On exit `0` it also prints a one-line
 confirmation naming how many books were written, the newest one's title, and its read
@@ -48,8 +50,8 @@ python path/to/book_scan/book_scan.py --source csv --csv-dir path/to/exports
   recently modified `.csv` in it is read (the suffix compared case-blind; the later
   name breaks a tie), so an old export can stay beside a new one. The tool never reads
   the Downloads folder: a set folder holds only what was put there on purpose.
-- **Which source a run reads: a setting, `rss`, `csv`, or `both`**, from `--source`
-  or `BOOK_SCAN_SOURCE`, default `rss`. Under `both`, the rule is "merge, never
+- **Which source a run reads: a setting, `rss`, `csv`, `both`, or `widget`**, from `--source`
+  or `BOOK_SCAN_SOURCE`, default `widget`. Under `both`, the rule is "merge, never
   go backward" (below).
 - **Covers for export books: looked up.** The export carries no cover, so each
   chosen book asks its public book page through the cover fallback below, by its Book
@@ -59,7 +61,7 @@ python path/to/book_scan/book_scan.py --source csv --csv-dir path/to/exports
 
 | Option | Variable | Default | Meaning |
 | --- | --- | --- | --- |
-| `--source {rss,csv,both,widget}` | `BOOK_SCAN_SOURCE` | `rss` | which source(s) a run reads |
+| `--source {rss,csv,both,widget}` | `BOOK_SCAN_SOURCE` | `widget` | which source(s) a run reads |
 | `--csv-dir PATH` | `BOOK_SCAN_CSV_DIR` | none | the export folder; its newest `.csv` is read |
 | `--cover-lookup` / `--no-cover-lookup` | none | on | off means no book-page fetch at all |
 
@@ -115,7 +117,7 @@ Measured 2026-10-28 on a real export, whose values were never copied (every row 
 - `Book Id` is all ASCII digits. A row whose id is anything else is still recorded, but
   asks no page and matches no feed book.
 - `My Rating` is written both `4` and `4.0` in the same file. A whole star 1 to 5 in
-  either form is the rating; `0` or `0.0` (unrated), a half star or anything else is
+  either form is the rating; `0` or `0.0` (unrated), a half star, or anything else is
   `null`.
 - `Year Published` and `Original Publication Year` are bare years, sometimes empty. The
   card's `year` matches the feed's `book_published`, which is the original year, so
@@ -130,7 +132,7 @@ Measured 2026-10-28 on a real export, whose values were never copied (every row 
 A CSV is untrusted structured input, so `parse_library_export` carries a `# fuzz-target`
 marker and a property test (`tests/test_book_scan_csv.py`): over arbitrary text it either
 raises the documented `ValueError` or returns well-formed records. No message ever
-prints a row: a refusal names a column, the file's name (never its folder) or the
+prints a row: a refusal names a column, the file's name (never its folder), or the
 decoder's reason, because the rows are the member's library.
 
 ## The shelf widget: a third source
@@ -219,8 +221,8 @@ Either failure leaves the last good record in place.
 
 ### Switching a scheduled run
 
-A scheduled run that sets this tool's environment can move onto the widget with one
-setting, `BOOK_SCAN_SOURCE=widget`, beside `BOOK_SCAN_USER_ID`.
+`widget` is the default, so a scheduled run uses it when `BOOK_SCAN_SOURCE` is omitted
+(beside `BOOK_SCAN_USER_ID`). Set `BOOK_SCAN_SOURCE=rss` to keep using the RSS feed.
 
 ## Why the feed order cannot be trusted
 
@@ -240,14 +242,14 @@ The feed is a third party's text, so `newest_books` carries a `# fuzz-target` ma
 property test (`tests/test_book_scan_rss_fuzz.py`): over items with every field generated
 freely it never raises, and its records keep whole-star ratings 1 to 5, ISO read dates
 newest first, https covers only, and strict JSON. It found the feed's `user_rating` read
-with `int()`, so `99`, `-3` and `1_0` reached the record; the rating is now one ASCII digit
+with `int()`, so `99`, `-3`, and `1_0` reached the record; the rating is now one ASCII digit
 from 1 to 5, the library export's rule, and anything else, `0` included, is unrated.
 
 ## `--count`: how many books to record
 
 `--count` (default `1`) is the number of most-recently-read books `newest_books`
 returns, newest first (under `--source widget`, the widget's first `--count` books, in
-its order: "The shelf widget: a third source" below). Asking for more than the shelf
+its order: "The shelf widget: a third source" above). Asking for more than the shelf
 holds is not an error: a short shelf (the site's 1-or-2-book case) simply returns
 everything it has, and the record file still comes out as a well-formed array. The
 record file is a JSON array at every count, including the default of one, so a
@@ -524,7 +526,7 @@ backward" above).
 ## `--feed-file`: reading a local feed instead of fetching one
 
 ```bash
-python path/to/book_scan/book_scan.py --user-id YOUR_GOODREADS_USER_ID \
+python path/to/book_scan/book_scan.py --source rss --user-id YOUR_GOODREADS_USER_ID \
   --feed-file path/to/shelf.xml
 ```
 
@@ -565,7 +567,7 @@ python book_scan.py [--user-id USER_ID] [--count COUNT] [--cover-width COVER_WID
                      [--cover-lookup | --no-cover-lookup]
 ```
 
-A user id is required when the feed is read, from `--user-id` or `BOOK_SCAN_USER_ID`,
+A user id is required when the feed or the widget is read, from `--user-id` or `BOOK_SCAN_USER_ID`,
 and a folder when the export is; run `--help` for the
 current default of every optional argument (this doc does not restate them, so it
 cannot drift from the parser):
@@ -591,7 +593,7 @@ when the export is; `main` refuses with a usage error when the one needed is mis
 ## Worked example
 
 `samples/README.md` regenerates `samples/expected_books.json` from the committed
-`fixtures/shelf.xml` with `--feed-file`, which proves the fetch-to-record path with no
+`fixtures/shelf.xml` with `--source rss --feed-file`, which proves the fetch-to-record path with no
 network call; `samples/expected_books_from_export.json` from `samples/library_export/`
 with `--source csv --no-cover-lookup`; and `samples/expected_books_from_widget.json`
 from `fixtures/widget_response.txt` with `--source widget --feed-file`; see that file
@@ -608,9 +610,9 @@ that raises mid-page, and `fill_from_pages`; and `tests/test_book_scan_live_cove
 asks one real public book page. The suites written before the fallback call `main`
 through `tests/_book_scan_offline.py`, which closes the page seam.
 `tests/test_book_scan_csv.py` covers the export parser (with its property test), the
-newest-export pick and the read; `tests/test_book_scan_sources.py` the source settings
+newest-export pick, and the read; `tests/test_book_scan_sources.py` the source settings
 and `--source csv` runs; and `tests/test_book_scan_merge.py` `--source both`'s merge,
-its one-source-failing exits and the never-go-backward guard.
+its one-source-failing exits, and the never-go-backward guard.
 `tests/test_book_scan_widget.py` covers the widget parser (with its property test) and
 `tests/test_book_scan_widget_source.py` `--source widget` runs, their exits, and the
 widget sample's drift guard; `tests/test_book_scan_live_widget.py` reads the real widget

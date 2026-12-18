@@ -23,6 +23,7 @@ sys.path.insert(0, str(_TOOL_ROOT.parent / "feed_read"))
 import book_scan  # noqa: E402 - import follows the sys.path bootstrap above
 from _book_scan_sources_kit import (  # noqa: E402 - follows the sys.path bootstrap above
     A_USER_ID,
+    FIXTURES,
     PAGE_COVER,
     SHELF_FEED,
     Pages,
@@ -30,28 +31,33 @@ from _book_scan_sources_kit import (  # noqa: E402 - follows the sys.path bootst
     fetch_returning,
 )
 
-# Pinned as literals here, not read back from the module: the feeds env and the
-# operator docs both spell them out, so a rename in the code alone must fail.
+# Pinned as literals here, not read back from the module: caller environments and
+# book_scan.md both spell them out, so a rename in the code alone must fail.
 _SOURCE_ENV = "BOOK_SCAN_SOURCE"
 _CSV_DIR_ENV = "BOOK_SCAN_CSV_DIR"
 
 _FEED = SHELF_FEED.read_bytes()
+_WIDGET = (FIXTURES / "widget_response.txt").read_bytes()
 
 
 class SourceSettingTest(SourceCase):
     """Where `--source` comes from, and what each value requires."""
 
-    def test_the_default_is_the_shelf_feed(self) -> None:
+    def test_the_default_is_the_shelf_widget(self) -> None:
+        self.assertEqual(book_scan.DEFAULT_SOURCE, "widget")
         code, out, _ = self.run_main(
-            "--user-id", A_USER_ID, fetch=fetch_returning(_FEED)
+            "--user-id", A_USER_ID, "--no-cover-lookup", fetch=fetch_returning(_WIDGET)
         )
         self.assertEqual(code, 0)
-        self.assertIn("The Later Read", out)
+        self.assertIn("The Lantern Keeper", out)
 
     def test_an_empty_variable_counts_as_unset(self) -> None:
         os.environ[_SOURCE_ENV] = ""
-        code, _, _ = self.run_main("--user-id", A_USER_ID, fetch=fetch_returning(_FEED))
+        code, out, _ = self.run_main(
+            "--user-id", A_USER_ID, "--no-cover-lookup", fetch=fetch_returning(_WIDGET)
+        )
         self.assertEqual(code, 0)
+        self.assertIn("The Lantern Keeper", out)
 
     def test_the_variable_selects_the_export(self) -> None:
         os.environ[_SOURCE_ENV] = "csv"
@@ -127,7 +133,7 @@ class CsvDirSettingTest(SourceCase):
     def test_an_rss_run_ignores_the_folder(self) -> None:
         os.environ[_CSV_DIR_ENV] = str(self.root / "no-such-folder")
         code, out, _ = self.run_main(
-            "--user-id", A_USER_ID, fetch=fetch_returning(_FEED)
+            "--source", "rss", "--user-id", A_USER_ID, fetch=fetch_returning(_FEED)
         )
         self.assertEqual(code, 0)
         self.assertIn("The Later Read", out)

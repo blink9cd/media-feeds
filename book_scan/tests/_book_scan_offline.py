@@ -7,9 +7,9 @@ real Goodreads site for any coverless book in its feed. Each such suite calls
 `offline_main` instead, which answers every page request as a failed one: the lookup
 records "no cover", which is what those suites already expect.
 
-Those suites also predate `--source`, so each call clears the two source settings'
-environment variables for its duration: a shell exporting `BOOK_SCAN_SOURCE=csv`
-would otherwise send every one of their RSS runs to the library export instead.
+Those suites also predate `--source` and supply RSS fixtures, so each call pins
+`BOOK_SCAN_SOURCE=rss` and clears `BOOK_SCAN_CSV_DIR` for its duration (the tool's own
+default is now `widget`).
 
 Not a `test_*.py` file, so discovery never collects it as a suite of its own.
 """
@@ -32,6 +32,6 @@ def refuse_page(url: str, timeout: float) -> bytes:
 def offline_main(argv: list[str] | None, *, fetch: feed_read.Fetcher) -> int:
     """`book_scan.main(argv, fetch=fetch)`, with no page ever fetched for real."""
     with patch.dict(os.environ, {}, clear=False):
-        for name in (book_scan.SOURCE_ENV, book_scan.CSV_DIR_ENV):
-            os.environ.pop(name, None)
+        os.environ[book_scan.SOURCE_ENV] = "rss"
+        os.environ.pop(book_scan.CSV_DIR_ENV, None)
         return book_scan.main(argv, fetch=fetch, cover_fetch=refuse_page)

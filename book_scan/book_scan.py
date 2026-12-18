@@ -37,8 +37,8 @@ import help_formatter
 import stdio_utf8
 
 # The private sibling module, reachable only through this primary script, which is
-# why the insert targets this file's own directory rather than searching upward like
-# the bootstrap above.
+# why the insert targets this file's own directory rather than the repository root
+# like the bootstrap above.
 sys.path.insert(0, str(Path(__file__).resolve().parent / "src"))
 
 # Each private module below is re-exported: this file uses what its own code calls, and
@@ -209,8 +209,8 @@ def build_parser() -> argparse.ArgumentParser:
             "Prerequisites: for --source widget, rss, or both, a public Goodreads "
             "profile with a populated shelf; neither the widget nor the shelf RSS "
             "needs an account or, on a public profile, a key (see book_scan.md). "
-            "Since 2026-10-28 Goodreads has answered 404 for the shelf RSS, the "
-            "default source, so choose widget or csv. For csv or both, a "
+            "Since 2026-10-28 Goodreads has answered 404 for the shelf RSS, so "
+            "the default source is widget (csv is also available). For csv or both, a "
             "folder holding a library export (My Books, Import and export), the "
             "newest .csv in it read. Run "
             "by hand whenever the record should be refreshed; never as a build "
@@ -239,9 +239,9 @@ def build_parser() -> argparse.ArgumentParser:
         "--user-id",
         default=None,
         help=(
-            "Goodreads user id whose public shelf feed or widget to read. Falls back "
-            f"to the {USER_ID_ENV} environment variable when omitted, so it never needs "
-            "to appear in a shell history; one of the two must be set."
+            "Goodreads user id whose public shelf feed or widget to read. Falls back to "
+            f"{USER_ID_ENV} when omitted, so it never needs to appear in a shell history; "
+            "one of the two is required for --source widget, rss, or both."
         ),
     )
     parser.add_argument(

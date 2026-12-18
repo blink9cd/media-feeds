@@ -28,7 +28,7 @@ EXIT_BAD_INPUT = 2
 #: variable lets a scheduled caller's environment switch the books source with no
 #: change to its command line.
 SOURCES = ("rss", "csv", "both", "widget")
-DEFAULT_SOURCE = "rss"
+DEFAULT_SOURCE = "widget"
 SOURCE_ENV = "BOOK_SCAN_SOURCE"
 
 #: Read when `--csv-dir` is absent: the folder each new export is moved into.

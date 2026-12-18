@@ -16,7 +16,7 @@ machine `newest_albums_from_music` answers a timed-out scan with the same `[]` a
 empty lookback window or a moved contract. `TimeoutRecordingRunner` (album_scan's own
 recorder, read for its timeouts) wraps the run a live file hands the subject, notes
 each timeout and re-raises it, so the subject
-behaves exactly as before while the caller can still ask, afterwards, whether its
+behaves exactly as before while the caller can still ask, afterward, whether its
 `[]` was a timeout. `timeout_skip_reason` turns that record into the decision: a
 recorded timeout skips (load, not a broken contract), and an empty answer with none
 recorded is left to fail.

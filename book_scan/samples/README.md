@@ -13,6 +13,7 @@ From this project's root:
 
 ```bash
 python book_scan/book_scan.py \
+  --source rss \
   --user-id example-reader \
   --feed-file book_scan/fixtures/shelf.xml \
   --output book_scan/samples/expected_books.json
@@ -106,7 +107,7 @@ book_scan: wrote 3 book(s), newest A Lantern for Wren (2026-09-20)
 Exit code `0`. What you should see in `expected_books_from_export.json`:
 
 - Three records, newest `read` first: "A Lantern for Wren" (2026-09-20), "The Later
-  Read" (2026-08-01) and "Harbors, Bridges and Tolls" (2026-07-14). The `to-read` and
+  Read" (2026-08-01), and "Harbors, Bridges and Tolls" (2026-07-14). The `to-read` and
   `currently-reading` rows were added later but are not on the `read` shelf, so they are
   not here.
 - "Harbors, Bridges and Tolls" keeps its comma: the field is quoted in the file.

@@ -2,6 +2,20 @@
 
 Notable changes to this project, newest first.
 
+## 0.4.0 - 2026-12-17
+
+### Changed
+
+- `book_scan`'s default `--source` is now `widget` instead of `rss`, because Goodreads'
+  shelf RSS has answered 404 since 2026-10-28. Pass `--source rss` explicitly to read the
+  RSS feed or an RSS `--feed-file` fixture.
+- The bundled `bounded_run` library adds `CpuObserver` and `cpu_observer=` on `run_bounded`
+  and `run_bounded_bytes` to record a reaped child's CPU time when supported.
+
+### Documentation
+
+- Added a `--count 1` note and sample JSON output to `README.md`.
+
 ## 0.3.1 - 2026-12-06
 
 ### Changed
@@ -129,7 +143,7 @@ Notable changes to this project, newest first.
 
 - `book_scan --source` chooses where the books come from: `rss` (the shelf feed, still
   the default and the only source 0.1.0 read), `widget` (the public shelf widget), `csv`
-  (the newest Goodreads library export in `--csv-dir`) or `both` (the feed and the export,
+  (the newest Goodreads library export in `--csv-dir`), or `both` (the feed and the export,
   merged). Under `both`, when the record already in `--output` holds a later read date
   than anything the two sources gave, it is kept rather than replaced.
 - A widget book has no read date, so its record's `read` is null.

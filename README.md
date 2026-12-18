@@ -30,7 +30,8 @@ and the cleanup its live tests use).
 
 ## Install
 
-Needs Python 3.12 or newer. Install into a virtual
+Needs Python 3.12 or newer (use `python3.12 -m venv .venv` if your system `python3` is
+older, as on macOS). Install into a virtual
 environment, because Homebrew and Debian Python refuse a
 system-wide `pip install`:
 
@@ -46,8 +47,8 @@ is the venv's interpreter.
 
 That installs the one runtime package, `mutagen`, which `album_scan` reads ID3 tags with,
 at the version pinned under `[project].dependencies` in `pyproject.toml`; the feed adapters
-use the standard library only. No tool is installed as a command: each is run as a script
-from this folder, as below.
+use the standard library only. No tool is installed as a command: each is run directly by
+its script path inside this folder, as shown below.
 
 ## Using the Apple Music source
 
@@ -79,6 +80,23 @@ python path/to/book_scan/book_scan.py --source widget --user-id YOUR_GOODREADS_U
 python path/to/album_scan/album_scan.py --library ~/Music/Albums --output src/data/albums.json
 ```
 
+All three adapters default to `--count 1` (the single most recent entry); pass
+`--count N` to write more. Example `film_scan` output (`film_scan/samples/expected_films.json`):
+
+```json
+[
+  {
+    "title": "The Invented Voyage",
+    "year": "2024",
+    "rating": 4.0,
+    "watched": "2026-08-30",
+    "rewatch": false,
+    "poster": null,
+    "director": null
+  }
+]
+```
+
 `film_scan` takes each film's poster from TMDB, so a poster needs a TMDB API read token
 in `FILM_SCAN_TMDB_TOKEN`. Without it every film is recorded with no poster; Letterboxd's
 own poster images refuse scripted requests, so the feed cannot supply one
@@ -86,13 +104,13 @@ own poster images refuse scripted requests, so the feed cannot supply one
 
 `book_scan` has four sources, chosen by `--source` or `BOOK_SCAN_SOURCE`:
 
-- `widget` reads the shelf widget Goodreads offers for embedding in a blog: public, with no
+- `widget` (default) reads the shelf widget Goodreads offers for embedding in a blog: public, with no
   account or key, and fixed at the five books most recently added to the read shelf.
 - `csv` reads the newest `.csv` in a folder (`--csv-dir` or `BOOK_SCAN_CSV_DIR`) holding
   library exports made by hand (My Books, then Import and export).
-- `rss` reads the shelf RSS. It is still the default, but since 2026-10-28 Goodreads has
-  answered 404 for that feed for every account tried, and `book_scan` then exits `3`, so
-  choose `widget` or `csv`.
+- `rss` reads the shelf RSS. Since 2026-10-28 Goodreads has answered 404 for that feed for
+  every account tried, and `book_scan` then exits `3`, so `widget` is now the default (or
+  choose `csv`).
 - `both` merges the RSS with the library export. When the record already in `--output`
   holds a later read date than anything the two sources gave, it is kept rather than
   replaced by an older one.
@@ -145,7 +163,8 @@ without one still runs every other test.
 regenerated offline. `film_scan` and `book_scan` each ship a fixture feed in `fixtures/`
 and, in `samples/`, the record the tool must write for it, regenerated fully offline.
 `wikidata_director/samples/` holds captured live runs instead, since its output is a third
-party's answer. The README in each `samples/` folder has the command.
+party's answer. `bounded_run/samples/` holds runnable offline scripts for hand-verifying
+subprocess timeout and memory bounds. The README in each `samples/` folder has the command.
 
 ## License
 

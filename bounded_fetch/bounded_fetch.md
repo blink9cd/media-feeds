@@ -121,10 +121,10 @@ a domain after percent-decoding, so such a link is dead rather than redirected. 
 read from the standard, not tested in a browser.
 
 The character scan runs on the raw string, before the parse, and that order is the
-point. Parsing is not filtering: `urlsplit` silently strips tab, carriage return and line
+point. Parsing is not filtering: `urlsplit` silently strips tab, carriage return, and line
 feed, so a URL smuggling a header break (or one with a tab spliced into the scheme) parses
-perfectly clean, and it never looks at a NUL, an escape or a zero-width mark at all.
-Scanning afterwards would therefore accept all of them. It scans the characters that are
+perfectly clean, and it never looks at a NUL, an escape, or a zero-width mark at all.
+Scanning afterward would therefore accept all of them. It scans the characters that are
 actually present, so a percent-ESCAPED space or control character is ordinary URL text and
 survives, because refusing that would reject legitimate URLs.
 
@@ -134,7 +134,7 @@ sink, so no URL the rule rejects can reach the opener by any route, whatever a c
 handed. Its refusal message names the rule, never the URL, so a refusal cannot echo a URL
 that carries an identity.
 
-Why https-only, with no host allowlist, is enough: urllib's opener speaks `file:`, `ftp:` and
+Why https-only, with no host allowlist, is enough: urllib's opener speaks `file:`, `ftp:`, and
 `data:` as readily as https, and the rule keeps every one of those from being opened at all.
 An https request to an internal address (a loopback, a link-local metadata service, a
 private range) fails at the TLS handshake, on certificate verification, before any request

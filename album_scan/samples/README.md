@@ -2,12 +2,10 @@
 
 Hand-verification pair for `album_scan`: a tiny fake library holding one album
 folder, and the record the tool writes for it.
-`library/The Invented Quartet/Placeholder Album/` is an empty folder (a `.gitkeep` keeps the otherwise-empty <!-- claim-check: ignore -->
+`library/The Invented Quartet/Placeholder Album/` is an empty folder (a `.gitkeep` keeps the otherwise-empty
 tree under version control) rather than the real music library, which lives outside this
 repository and is never committed (see `album_scan.py`'s module docstring on why nothing
-this tool writes may contain a filesystem path). The marker above suppresses that path's
-citations: its spaces split it into bogus path tokens (`library`, `The`, `Invented`,
-and so on) that would otherwise fail resolution. The artist and album are invented, so
+this tool writes may contain a filesystem path). The artist and album are invented, so
 the sample is nobody's actual listening history and no real catalog entry stands behind
 it.
 
@@ -79,10 +77,9 @@ branch on whether it received an object or an array:
 ## A verification note
 
 `added` is not stable across a re-run: it is the folder's filesystem birth date
-(`_birth_time` in `src/folder_scan.py`), which is whenever `library/The Invented Quartet/Placeholder Album/` <!-- claim-check: ignore -->
+(`_birth_time` in `src/folder_scan.py`), which is whenever `library/The Invented Quartet/Placeholder Album/`
 was last checked out onto disk: a fresh `git clone` or `git checkout` resets it to that
-moment. (Same reason as the marker above: that path's spaces split it into bogus
-path-citation tokens.) Comparing the regenerated file to the committed
+moment. Comparing the regenerated file to the committed
 `expected_album.json` byte-for-byte would therefore fail on every machine except the
 one it was generated on for a reason that has nothing to do with the tool being wrong.
 

@@ -138,11 +138,11 @@ class MainKeptCoverTest(unittest.TestCase):
         self._tmp = TemporaryDirectory()
         self.addCleanup(self._tmp.cleanup)
         self.output = Path(self._tmp.name) / "books.json"
-        # A shell exporting the source settings must not reroute these RSS runs.
+        # Pin rss explicitly because these tests supply RSS fixtures (default is widget).
         env_patcher = patch.dict(os.environ, {}, clear=False)
         env_patcher.start()
         self.addCleanup(env_patcher.stop)
-        os.environ.pop(book_scan.SOURCE_ENV, None)
+        os.environ[book_scan.SOURCE_ENV] = "rss"
         os.environ.pop(book_scan.CSV_DIR_ENV, None)
 
     def _run(
