@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 import os
+import shlex
 import stat
 import sys
 import tempfile
@@ -126,7 +127,8 @@ def check_config_permissions(path: Path) -> str | None:
     mode = stat.S_IMODE(path.stat().st_mode)  # pragma: only-on posix
     if mode & _SHARED_BITS:  # pragma: only-on posix
         return (
-            f"config file has permissive mode {oct(mode)}; fix with: chmod 600 {path}"
+            f"config file has permissive mode {oct(mode)}; "
+            f"fix with: chmod 600 {shlex.quote(str(path))}"
         )
     return None  # pragma: only-on posix
 

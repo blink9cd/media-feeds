@@ -248,7 +248,8 @@ def _check_toolbox(
         return f"[OK] apple-music-toolbox found beside checkout: {sibling}"
     return (
         "[WARN] apple-music-toolbox not found (optional; needed only for "
-        f"album_scan --source music/auto -- clone beside checkout or set {_TOOLBOX_ENV})"
+        f"album_scan --source music/auto; clone beside checkout, set {_TOOLBOX_ENV}, "
+        "or set album_scan.toolbox)"
     )
 
 
@@ -281,7 +282,7 @@ def _run_doctor(target: Path) -> int:
     else:
         missing = True
         lines.append(
-            f"[MISSING] film_scan username unset -- set {_FILM_USER_ENV} "
+            f"[MISSING] film_scan username unset: set {_FILM_USER_ENV} "
             "or run media_feeds_setup.py --mode init"
         )
 
@@ -290,7 +291,7 @@ def _run_doctor(target: Path) -> int:
         lines.append("[OK] film_scan TMDB token configured")
     else:
         lines.append(
-            f"[WARN] {_TMDB_TOKEN_ENV} unset -- film_scan will omit posters "
+            f"[WARN] {_TMDB_TOKEN_ENV} unset: film_scan will omit posters "
             "(set env var or film_scan.tmdb_token)"
         )
 
@@ -300,7 +301,7 @@ def _run_doctor(target: Path) -> int:
     else:
         missing = True
         lines.append(
-            f"[MISSING] book_scan user id unset -- set {_BOOK_USER_ENV} "
+            f"[MISSING] book_scan user id unset: set {_BOOK_USER_ENV} "
             "or run media_feeds_setup.py --mode init"
         )
 
@@ -315,7 +316,7 @@ def _run_doctor(target: Path) -> int:
     else:
         missing = True
         lines.append(
-            "[MISSING] mutagen is not installed -- run `pip install .` in this project"
+            "[MISSING] mutagen is not installed: run `pip install .` in this project"
         )
 
     lines.append(_check_toolbox(cfg.album_toolbox))

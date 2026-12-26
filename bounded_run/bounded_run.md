@@ -5,12 +5,15 @@ children of its own. Imported by the tools beside it; it has no CLI.
 
 The bound is on time: it is measured on `time.monotonic()`, or on `clock=` when given. With
 `memory_limit=` the child's process tree is bounded in memory as well (*Memory bound* below),
-but that bounds the child, not this process. Nothing bounds the size of the output. Everything
-the child writes to stdout and stderr is read into this process's memory, and no option caps it.
-It is handed back whole in the `CompletedProcess`, or in the `TimeoutExpired` an expiry raises;
-only a failed tree kill drops it (property 3), and by then it has already been held. A child that writes a gigabyte well inside its
-time costs this process more than a gigabyte, and nothing here stops it. *Measured behavior* below
-gives the multiple.
+but that bounds the child, not this process. For ordinary commands, nothing bounds the size of
+the output: everything the child writes to stdout and stderr is read into this process's memory
+and handed back whole in the `CompletedProcess`, or in the `TimeoutExpired` an expiry raises
+(only a failed tree kill drops it, property 3, and by then it has already been held). The
+exception is a confined command going through `/usr/bin/sandbox-exec`, which is capped at
+`CONFINED_OUTPUT_BYTES` (256 MiB across both streams) and kills the tree with
+`OutputLimitExceeded` past that limit. For unconfined runs, a child that writes a gigabyte well
+inside its time costs this process more than a gigabyte; *Measured behavior* below gives the
+multiple.
 
 ## Why it exists
 
@@ -387,10 +390,10 @@ from the same `_KERNEL32_SIGNATURES` table the Windows binding applies. The call
 argument marshaling and the structure sizes are therefore checked on macOS and Linux too; only the
 binding itself is Windows-only.
 
-The Windows half stays in `bounded_run.py` rather than moving into `src/`: the drain split
-separates waiting from spawning, while the Windows half is part of spawning. Only the Win32
-structure layouts and kernel32 function table (which have no behavior of their own) live in
-`src/boundedrun_kernel32.py`, re-exported from `bounded_run` under their original names.
+The Windows job-object adapter, pre-resume IOCP wiring, and IOCP memory-breach watcher live in
+`src/boundedrun_winjob.py`, while the pure Win32 header transcriptions (structure layouts and the
+kernel32 function table) live in `src/boundedrun_kernel32.py`. `bounded_run` re-exports the layout
+and adapter names so callers and tests import them from one place.
 
 ## Memory bound
 
@@ -639,12 +642,14 @@ bounded_run.run_bounded(argv, timeout=7200, clock=bounded_run.sleep_inclusive_cl
   not pass, so input larger than the pipe buffer would stall until the deadline and be killed as
   a spurious timeout.
 
-The wait logic (how long to wait, on which clock, and the kill-then-reread order) lives in
-`src/boundedrun_drain.py`, the POSIX tree kill in `src/boundedrun_posix_tree.py`, the registry of
-running children that `kill_live_trees` reads in `src/boundedrun_live.py`, the `Popen` call and
-immediate registration (property 8) in `src/boundedrun_spawn.py`, and the spawn `creationflags`
-helper in `src/boundedrun_spawn_flags.py`. `bounded_run.py` holds Windows job containment and
-`kill_tree`, which chooses between it and the POSIX tree kill. `tests/test_live_registry.py` pins the
+The wait lives in `src/boundedrun_drain.py`, a private module: how long to wait, on which clock,
+and the kill-then-reread order. The POSIX tree kill lives in `src/boundedrun_posix_tree.py`, a
+second one, and the registry of running children `kill_live_trees` reads in
+`src/boundedrun_live.py`, a third. The `Popen` call itself, and the registration on the statement
+after it (property 8), live in `src/boundedrun_spawn.py`, a fourth. Windows job containment and IOCP memory watching live in `src/boundedrun_winjob.py` (backed by
+the Win32 layouts in `src/boundedrun_kernel32.py`), while `bounded_run.py` wires `kill_tree` to
+pick between job termination and the POSIX tree kill; the spawn's `creationflags` live in
+`src/boundedrun_spawn_flags.py`, a fifth. `tests/test_live_registry.py` pins the
 registry's bookkeeping with fakes, and kills a real child and grandchild mid-run, probing that
 both are gone. The memory watchdog (*Memory bound*) lives in `src/boundedrun_memory.py`, and the
 tree walk and its two platform readers in `src/boundedrun_memread.py`, and the check that the

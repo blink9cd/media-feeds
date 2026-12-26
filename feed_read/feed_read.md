@@ -323,6 +323,5 @@ of them touch the network. Each adapter's own CLI suite proves the wiring at its
 sites. The suites run through the aggregator `test_feed_read.py`, which pairs with
 `feed_read.py` by the ordinary same-directory `<name>.py` / `test_<name>.py` naming.
 
-Exempt from `samples_presence` (see this project's `pyproject.toml`,
-`[tool.samples_presence]`): a library with no CLI, so nothing in it can be run by hand
-against a sample input.
+This module is a library with no standalone CLI, so it has no runnable `samples/`
+directory.

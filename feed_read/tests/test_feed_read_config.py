@@ -120,13 +120,15 @@ class FeedConfigTest(unittest.TestCase):
         if sys.platform == "win32":
             self.skipTest("POSIX mode bits only")
         with tempfile.TemporaryDirectory() as tmp:
-            cfg_path = Path(tmp) / "config.toml"
+            spaced = Path(tmp) / "my config dir"
+            spaced.mkdir()
+            cfg_path = spaced / "config.toml"
             cfg_path.write_text("[film_scan]\n", encoding="utf-8", newline="\n")
             os.chmod(cfg_path, 0o644)
             warning = feed_read.check_config_permissions(cfg_path)
             self.assertIsNotNone(warning)
             assert warning is not None
-            self.assertIn("chmod 600", warning)
+            self.assertIn(f"chmod 600 '{cfg_path}'", warning)
 
     def test_render_config_toml_redacts_secrets_when_requested(self) -> None:
         cfg = feed_read.MediaFeedsConfig(

@@ -9,8 +9,8 @@ the one place either adapter touches the filesystem. The fetch itself (the URL r
 the request, and the bounded body read) is the shared `bounded_fetch` library's, and
 is re-exported here under the names the adapters already use.
 
-No CLI: nothing here can be run by hand against a sample input, which is why it takes
-a `[tool.samples_presence].exempt` entry rather than a `samples/` dir.
+No CLI: this is an internal helper library imported by the adapters, with no standalone
+command-line entry point.
 """
 
 from __future__ import annotations

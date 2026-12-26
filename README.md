@@ -86,9 +86,11 @@ variables continue to take precedence.
 ## Refreshing a site's records
 
 `film_scan` and `book_scan` write a file whose default `--output` is relative to the
-working directory, so run them from the site's root, the directory holding `src/data/`.
-`album_scan` prints its record to stdout unless `--output` names a file, so give it the
-path the site reads:
+working directory (unless `paths.output_dir` is set in `config.toml`, in which case each
+adapter defaults `--output` into that directory), so without `paths.output_dir`, run them
+from the site's root, the directory holding `src/data/`.
+`album_scan` prints its record to stdout unless `--output` names a file (or
+`paths.output_dir` is configured), so give it the path the site reads:
 
 ```bash
 python path/to/film_scan/film_scan.py --username YOUR_LETTERBOXD_USERNAME
@@ -179,8 +181,10 @@ without one still runs every other test.
 regenerated offline. `film_scan` and `book_scan` each ship a fixture feed in `fixtures/`
 and, in `samples/`, the record the tool must write for it, regenerated fully offline.
 `wikidata_director/samples/` holds captured live runs instead, since its output is a third
-party's answer. `bounded_run/samples/` holds runnable offline scripts for hand-verifying
-subprocess timeout and memory bounds. The README in each `samples/` folder has the command.
+party's answer. `media_feeds_setup/samples/` holds a sample config for hand-verifying
+`--mode doctor` offline. `bounded_run/samples/` holds runnable offline scripts for
+hand-verifying subprocess timeout and memory bounds. The README in each `samples/` folder
+has the command.
 
 ## License
 

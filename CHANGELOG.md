@@ -2,6 +2,21 @@
 
 Notable changes to this project, newest first.
 
+## 0.5.1 - 2026-12-26
+
+### Fixed
+
+- `feed_read.check_config_permissions` now shell-quotes the config path in its `chmod 600`
+  hint with `shlex.quote`.
+- Cleaned up `media_feeds_setup --mode doctor` messages to use colons and semicolons and to
+  mention `album_scan.toolbox` when `apple-music-toolbox` is not found.
+
+### Documentation
+
+- Documented `media_feeds_setup/samples/` and `paths.output_dir` default `--output`
+  behavior in `README.md`, and removed dangling `[tool.samples_presence].exempt`
+  references from `feed_read`.
+
 ## 0.5.0 - 2026-12-26
 
 ### Added
