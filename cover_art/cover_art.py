@@ -33,7 +33,6 @@ import json
 import re
 import sys
 import time
-import unicodedata
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -41,8 +40,9 @@ from collections.abc import Callable, Hashable
 from pathlib import Path
 from typing import NamedTuple, Protocol
 
-# This tool's own pure matching half (src/artwork_match.py) and its redirect rule
-# (src/artwork_redirect.py), put on sys.path from this file's own folder. Nothing
+# This tool's own pure matching half (src/artwork_match.py), its redirect rule
+# (src/artwork_redirect.py) and its rule for a URL a page may be handed
+# (src/artwork_url_rule.py), put on sys.path from this file's own folder. Nothing
 # else: `AlbumRef` is defined below rather than imported, so this module, and
 # album_scan, which takes the type from here, reach no other project.
 sys.path[:0] = [str(Path(__file__).resolve().parent / "src")]
@@ -53,6 +53,7 @@ from artwork_match import (  # noqa: E402 - follows the sys.path bootstrap
     same_artist_ids,
 )
 from artwork_redirect import HttpsOnlyRedirect  # noqa: E402 - the same bootstrap
+from artwork_url_rule import is_recordable_url  # noqa: E402 - the same bootstrap
 
 
 class AlbumRef(NamedTuple):
@@ -110,16 +111,6 @@ ARTWORK_FORMATS = ("webp", "jpg")
 # URL whose last segment is not `/<W>x<H><suffix>.<ext>` matches nothing and comes back
 # unchanged (the original, still-valid URL) rather than mangled.
 _FINAL_SEGMENT = re.compile(r"/\d+x\d+(?P<suffix>[a-z-]*)\.[A-Za-z0-9]+$")
-
-# The only scheme a recorded cover URL may carry. The value is destined for an
-# `<img src>` on a page, so anything else (`javascript:`, `data:`, `file:`, or plain
-# `http:`) is a string the page must never be handed, whatever the store said.
-_RECORDABLE_SCHEME = "https"
-
-# Unicode general categories starting with this letter are the control, format,
-# surrogate, private-use, and unassigned characters: none belongs in a URL, and a
-# genuine artwork URL never contains one.
-_UNSAFE_CATEGORY_PREFIX = "C"
 
 _LOOKUP_TIMEOUT_SECONDS = 10.0
 
@@ -302,44 +293,6 @@ def _search_pool(
     return pool, failed
 
 
-def _is_recordable_url(url: str) -> bool:
-    """Whether a cover URL may be recorded for a page to use as an image source.
-
-    Admitted: an `https` URL with a non-empty host, no userinfo, and no backslash in
-    its netloc. Refused: every other scheme, a scheme-relative `//host`, an empty
-    host, a `user:password@` prefix, a backslash anywhere in the netloc, and any
-    string carrying whitespace or a Unicode `C*` character (control, format,
-    surrogate, private use, unassigned). The backslash is refused because `urlsplit`
-    reads it as a host character while a browser reads it as `/`, so the page would
-    load from a host this rule never saw. There is deliberately no allowlist of vendor
-    hosts: the rule is about what a page can safely be handed, not about which CDN is
-    currently in use.
-
-    The character scan runs on the raw string and comes before the parse, because the
-    parser is not a filter: `urlsplit` silently strips tab, carriage return, and line
-    feed before it parses, so a URL smuggling a header break parses clean, and it
-    never looks at a NUL, an escape, or a zero-width mark at all. The parser's own
-    `ValueError` (an unbalanced IPv6 bracket) is the one shape it does refuse.
-    """
-    if any(
-        char.isspace() or unicodedata.category(char).startswith(_UNSAFE_CATEGORY_PREFIX)
-        for char in url
-    ):
-        return False
-    try:
-        parts = urllib.parse.urlsplit(url)
-    except ValueError:
-        return False
-    return (
-        parts.scheme == _RECORDABLE_SCHEME
-        and bool(parts.hostname)
-        and parts.username is None
-        and parts.password is None
-        # Where a browser and urlsplit disagree on the host (see the docstring).
-        and "\\" not in parts.netloc
-    )
-
-
 class _BodyReader(Protocol):
     """The one method of an HTTP response the body reader relies on.
 
@@ -489,7 +442,7 @@ def artwork_url(
     upsized = _FINAL_SEGMENT.sub(
         lambda match: f"/{width}x{width}{match['suffix']}.{image_format}", thumb
     )
-    if not _is_recordable_url(upsized):
+    if not is_recordable_url(upsized):
         # Judged after the rewrite, because the rewritten string is the value actually
         # recorded, and the rewrite can only add what the caller passed as
         # `image_format`: a thumbnail that passed before the rewrite could still come

@@ -12,6 +12,7 @@ import json
 import subprocess
 import sys
 import unittest
+from collections.abc import Callable
 from contextlib import redirect_stderr
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -19,7 +20,11 @@ from tempfile import TemporaryDirectory
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))  # for _seams beside this file
 
-from _seams import needs_toolbox, no_store  # noqa: E402 - import follows the sys.path bootstrap above
+from _seams import (  # noqa: E402 - import follows the sys.path bootstrap above
+    MUSIC_IS_RUNNING_SCRIPT,
+    needs_toolbox,
+    no_store,
+)
 from album_scan import (  # noqa: E402 - import follows the sys.path bootstrap above
     build_parser,
     main,
@@ -31,6 +36,19 @@ def _music_result(returncode: int, stdout: str) -> subprocess.CompletedProcess[s
     return subprocess.CompletedProcess(
         args=["osascript"], returncode=returncode, stdout=stdout, stderr=""
     )
+
+
+def _music_returning(
+    stdout: str,
+) -> Callable[[list[str], float], subprocess.CompletedProcess[str]]:
+    """A fake `run` answering the running probe true, then `stdout` at exit 0."""
+
+    def run(args: list[str], _timeout: float) -> subprocess.CompletedProcess[str]:
+        if args[-1] == MUSIC_IS_RUNNING_SCRIPT:
+            return _music_result(0, "true\n")
+        return _music_result(0, stdout)
+
+    return run
 
 
 def _explode_run(_args: list[str], _timeout: float) -> subprocess.CompletedProcess[str]:
@@ -77,10 +95,9 @@ class SourceSelectionTest(unittest.TestCase):
         # --library points at a directory that does not exist. If auto fell through
         # to the folder scan anyway, this would exit 2 (NotADirectoryError) instead
         # of 0, so a passing exit 0 here proves the folder scan was never attempted.
-        def run(_args: list[str], _timeout: float) -> subprocess.CompletedProcess[str]:
-            return _music_result(
-                0, "2001-03-15T10:00:00\tThe Invented Quartet\tPlaceholder Album\n"
-            )
+        run = _music_returning(
+            "2001-03-15T10:00:00\tThe Invented Quartet\tPlaceholder Album\n"
+        )
 
         out = self.root / "album.json"
         buffer = io.StringIO()
@@ -169,10 +186,9 @@ class SourceSelectionTest(unittest.TestCase):
 
     @needs_toolbox
     def test_source_music_reports_music_as_the_answering_source(self) -> None:
-        def run(_args: list[str], _timeout: float) -> subprocess.CompletedProcess[str]:
-            return _music_result(
-                0, "2001-03-15T10:00:00\tThe Invented Quartet\tPlaceholder Album\n"
-            )
+        run = _music_returning(
+            "2001-03-15T10:00:00\tThe Invented Quartet\tPlaceholder Album\n"
+        )
 
         out = self.root / "album.json"
         buffer = io.StringIO()
@@ -195,10 +211,9 @@ class SourceSelectionTest(unittest.TestCase):
 
     @needs_toolbox
     def test_source_music_ignores_the_library_entirely(self) -> None:
-        def run(_args: list[str], _timeout: float) -> subprocess.CompletedProcess[str]:
-            return _music_result(
-                0, "2001-03-15T10:00:00\tThe Invented Quartet\tPlaceholder Album\n"
-            )
+        run = _music_returning(
+            "2001-03-15T10:00:00\tThe Invented Quartet\tPlaceholder Album\n"
+        )
 
         out = self.root / "album.json"
         code = main(
@@ -236,9 +251,7 @@ class SourceSelectionTest(unittest.TestCase):
         rows = "\n".join(
             f"2026-08-2{n}T10:00:00\tArtist {n}\tAlbum {n}" for n in range(3)
         )
-
-        def run(_args: list[str], _timeout: float) -> subprocess.CompletedProcess[str]:
-            return _music_result(0, rows)
+        run = _music_returning(rows)
 
         out = self.root / "album.json"
         code = main(

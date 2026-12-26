@@ -11,6 +11,7 @@ and a failed refresh leaves the last good record in place.
 | `book_scan` | a Goodreads member's public shelf widget, a library CSV exported by hand, or the shelf RSS | `src/data/books.json`: the most recently read books, with title, author, year, rating, read date, and cover |
 | `wikidata_director` | a TMDB movie id | the film's director(s) on stdout, resolved through Wikidata with no API key |
 | `album_scan` | a local music library's `Artist/Album` folders and their ID3 tags, or optionally Apple Music's own "date added" | the most recently added albums, with artist, album, added date, year, track and favorites counts (and which favorites were counted), and cover art |
+| `media_feeds_setup` | interactive prompts or existing `~/.config/media_feeds/config.toml` | shared config scaffolding (`--mode init`, mode `0600`) and prerequisite diagnostics (`--mode doctor`) |
 
 `cover_art` is the library `album_scan` resolves a cover-art URL with, through the iTunes
 Search API. By default `album_scan` reads a local library folder: it ranks album folders
@@ -66,6 +67,21 @@ One trap before choosing: Music.app keeps its ratings and favorites in its own l
 never writes them into the files, so on a library Music.app manages, the folder source
 finds no rating and records the favorites count as `null`. Use `--source music` for that
 library's favorites. `album_scan/album_scan.md` has the details.
+
+## Quick setup and doctor
+
+To avoid exporting environment variables on every run or running from a site's working
+directory, initialize the shared config file once (`~/.config/media_feeds/config.toml`,
+written with mode `0600`) and check prerequisites with `media_feeds_setup`:
+
+```bash
+python media_feeds_setup/media_feeds_setup.py --mode init
+python media_feeds_setup/media_feeds_setup.py --mode doctor
+```
+
+Every adapter (`film_scan`, `book_scan`, `album_scan`) reads `~/.config/media_feeds/config.toml`
+automatically (or a custom `--config <path>`), while explicit CLI flags and environment
+variables continue to take precedence.
 
 ## Refreshing a site's records
 

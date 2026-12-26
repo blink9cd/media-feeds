@@ -77,17 +77,26 @@ DENIED_STDERR = (
 )
 
 
+#: The `tell`-free probe the toolbox sends before any `tell application "Music"`
+#: script so Music.app is never auto-launched when it is not running.
+MUSIC_IS_RUNNING_SCRIPT = 'application "Music" is running'
+
+
 def music_answering(
     newest: str, facts: str, *, facts_code: int = 0
 ) -> Callable[[list[str], float], subprocess.CompletedProcess[str]]:
-    """A fake `run` answering the date-added query with `newest` and any other with `facts`.
+    """A fake `run` answering the running probe true, date-added with `newest`, and any other with `facts`.
 
-    A `--source music` run asks Music.app two different questions through one seam:
-    which albums were added most recently, and then each album's counts. They are told
-    apart by the script itself, since only the first asks about "date added".
+    A `--source music` run sends three script shapes through one seam: the `tell`-free
+    running probe (`MUSIC_IS_RUNNING_SCRIPT`), which albums were added most recently,
+    and each album's counts. They are told apart by the script itself.
     """
 
     def run(args: list[str], _timeout: float) -> subprocess.CompletedProcess[str]:
+        if args[-1] == MUSIC_IS_RUNNING_SCRIPT:
+            return subprocess.CompletedProcess(
+                args=["osascript"], returncode=0, stdout="true\n", stderr=""
+            )
         if "date added" in args[-1]:
             return subprocess.CompletedProcess(
                 args=["osascript"], returncode=0, stdout=newest, stderr=""

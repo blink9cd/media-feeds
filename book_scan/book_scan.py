@@ -148,25 +148,14 @@ USER_ID_ENV = "BOOK_SCAN_USER_ID"
 #: `main` cannot spell the name two ways.
 KEY_ENV = "BOOK_SCAN_KEY"
 
-# Measured 2026-09-01 in-browser: the card's cover box maxes out at 168.7 CSS px
-# (`.shell` caps at 704px), so a 2x display needs 338 physical pixels. This default is
-# left at the feed's own `_SX318_` deliberately, and the measurement is why: the sample
-# book's master image is only 348x475, `_SX338_` measured worse on SSIM (0.9661 vs
-# 0.9673) for 932 more bytes, and every width at or above the master returns the master
-# unchanged. This cover has no saving to give: the option exists so the size stays
-# the caller's choice, not because the default should move.
+# Kept at the feed's own `_SX318_`: measured SSIM was worse at `_SX338_` and widths above
+# a book's master image return the master unchanged (see book_scan.md).
 _DEFAULT_COVER_WIDTH = 318
 
-# Goodreads uses the Amazon sizing token: `_SX<n>_` scales to n pixels wide, with the
-# height following the book's own aspect. Matched between the literal dots that delimit
-# it so nothing else in the path can be rewritten.
+# Goodreads/Amazon `_SX<n>_` sizing token between literal dots.
 _COVER_SIZE_TOKEN = re.compile(r"\._SX\d+_\.")
 
-# A Goodreads cover master with no modifier: the file name right after the
-# `<stamp><letter>` folder, then its extension and nothing else. Measured 2026-10-28:
-# `m.media-amazon.com` and `i.gr-assets.com` both serve this path, and both honor a
-# `._SX<n>_` inserted before the extension. A name holding any dot (another modifier
-# such as `_SY475_`) does not match, so no second size is ever asked for.
+# Bare Goodreads cover master with no modifier token before its extension.
 _BARE_GOODREADS_MASTER = re.compile(
     r"(/compressed\.photo\.goodreads\.com/books/\d+[a-z]/[^/.?#]+)"
     r"(\.(?:jpe?g|png))(?=$|[?#])"
@@ -326,20 +315,30 @@ def build_parser() -> argparse.ArgumentParser:
             "Off means no page fetch at all."
         ),
     )
+    parser.add_argument(
+        "--config",
+        type=Path,
+        default=None,
+        help=(
+            "Shared media-feeds TOML config file. Falls back to "
+            "~/.config/media_feeds/config.toml when present; CLI options and "
+            "environment variables take precedence."
+        ),
+    )
     return parser
 
 
-def _resolve_user_id(parser: argparse.ArgumentParser, given: str | None) -> str:
-    """`--user-id`, else `BOOK_SCAN_USER_ID`; a usage error when neither is set.
-
-    The parser cannot see the environment, so the refusal cannot be `required=True`.
-    It stays a usage error (exit 2 with the usage line) rather than a feed error.
-    Falsiness, not `is None`, on the second test: a half-filled identities file
-    exports `BOOK_SCAN_USER_ID=`, and an empty id would otherwise be fetched.
-    """
+def _resolve_user_id(
+    parser: argparse.ArgumentParser,
+    given: str | None,
+    config_user_id: str | None = None,
+) -> str:
+    """`--user-id`, else `BOOK_SCAN_USER_ID`, else config; usage error if unset."""
     user_id = given
     if user_id is None:
         user_id = os.environ.get(USER_ID_ENV)
+    if not user_id:
+        user_id = config_user_id
     if not user_id:
         parser.error(
             f"--user-id is required: pass it, or set {USER_ID_ENV} in the environment"
@@ -348,14 +347,15 @@ def _resolve_user_id(parser: argparse.ArgumentParser, given: str | None) -> str:
 
 
 def _read_shelf(
-    args: argparse.Namespace, user_id: str, fetch: feed_read.Fetcher
+    args: argparse.Namespace,
+    user_id: str,
+    fetch: feed_read.Fetcher,
+    config_key: str | None = None,
 ) -> SourceResult:
     """The shelf feed's candidates, or its failure's exit code after one stderr line."""
-    # Statement form, for `goodreads_rss._rating`'s coverage reason. The env fallback
-    # keeps the key out of shell histories and scheduled command lines.
     key = args.key
     if key is None:
-        key = os.environ.get(KEY_ENV)
+        key = os.environ.get(KEY_ENV) or config_key
     try:
         if args.feed_file is not None:
             body = args.feed_file.read_bytes()
@@ -366,39 +366,34 @@ def _read_shelf(
             )
         items = feed_read.feed_items(body)
     except (OSError, ValueError, http.client.HTTPException) as exc:
-        # Never echoes the user id or key: urllib's own exceptions (URLError,
-        # HTTPError, socket.timeout) report a reason or an HTTP status, never the
-        # request URL, and feed_read.feed_items' ValueError messages describe the
-        # XML, not the request that fetched it, so `exc` here never carries either.
-        # Diagnostics go to stderr: stdout is the success summary, and a pipeline
-        # reading it must not take a failure line for output.
         print(f"book_scan: could not read the shelf feed: {exc}", file=sys.stderr)
-        # An HTTPError is the refused response, body and all: close it here rather
-        # than leak the connection.
         if isinstance(exc, urllib.error.HTTPError):
             exc.close()
-        # A 404 or 410 is final: its own exit, so a scheduled refresh does not retry.
         return feed_read.EXIT_FEED_GONE if feed_read.feed_gone(exc) else _EXIT_BAD_INPUT
     return shelf_candidates(items)
 
 
 def _gather(
-    parser: argparse.ArgumentParser, args: argparse.Namespace, fetch: feed_read.Fetcher
+    parser: argparse.ArgumentParser,
+    args: argparse.Namespace,
+    fetch: feed_read.Fetcher,
+    cfg: feed_read.MediaFeedsConfig,
 ) -> tuple[str, SourceResult]:
-    """Resolve the source settings, read each named source, and combine them.
-
-    The shelf widget is read alone and never combined. A source not named reads as
-    empty; each is read once, waiting on no other, and retrying is the caller's job.
-    """
-    source = resolve_source(parser, args.source)
+    """Resolve the source settings, read each named source, and combine them."""
+    source = resolve_source(parser, args.source, cfg.book_source)
     if source == "widget":
-        user_id = _resolve_user_id(parser, args.user_id)
+        user_id = _resolve_user_id(parser, args.user_id, cfg.book_user_id)
         return source, read_widget(user_id, fetch, args.feed_file)
-    csv_dir = resolve_csv_dir(parser, args.csv_dir, source)
+    csv_dir = resolve_csv_dir(parser, args.csv_dir, source, cfg.book_csv_dir)
     shelf: SourceResult = []
     export: SourceResult = []
     if source != "csv":
-        shelf = _read_shelf(args, _resolve_user_id(parser, args.user_id), fetch)
+        shelf = _read_shelf(
+            args,
+            _resolve_user_id(parser, args.user_id, cfg.book_user_id),
+            fetch,
+            cfg.book_key,
+        )
     if csv_dir is not None and source in ("csv", "both"):
         export = read_export(csv_dir, args.shelf)
     return source, combine_sources(source, shelf, export)
@@ -451,30 +446,32 @@ def main(
     # terminal, and a locale-derived encoding would fail on any non-ASCII book title.
     stdio_utf8.force_utf8_streams(sys.stdout, sys.stderr)
     parser = build_parser()
-    args = parser.parse_args(argv)
-    source, gathered = _gather(parser, args, fetch)
+    args = parser.parse_args(argv, namespace=argparse.Namespace(output=None))
+    try:
+        cfg = feed_read.load_config(args.config, explicit=args.config is not None)
+    except feed_read.ConfigError as exc:
+        print(f"book_scan: {exc}", file=sys.stderr)
+        return _EXIT_BAD_INPUT
+    output_path = feed_read.resolve_output_path(
+        args.output, _DEFAULT_OUTPUT, cfg.output_dir
+    )
+    source, gathered = _gather(parser, args, fetch, cfg)
     if isinstance(gathered, int):
         return gathered
     if source == "widget":
-        # The widget lists books newest added first and gives no read date: no re-sort.
         chosen = gathered[: args.count]
     else:
         chosen = pick_newest(gathered, args.count)
-    # Before the page lookups, so a kept record costs no page fetch.
-    if source == "both" and _kept_is_newer(Path(args.output), chosen):
+    if source == "both" and _kept_is_newer(output_path, chosen):
         return _EXIT_OK
-    records = fill_chosen(chosen, _page_lookup(args, cover_fetch), Path(args.output))
+    records = fill_chosen(chosen, _page_lookup(args, cover_fetch), output_path)
 
-    # Re-point every cover here, not in the parsers or the page lookup, which return
-    # the vendor's URL verbatim once it passes the cover rule: the size stays the
-    # caller's choice, not a constant buried in a parser. Guarded per record: a book
-    # left with cover: None would raise inside `cover_at_width`'s regex substitution.
     for record in records:
         if record["cover"] is not None:
             record["cover"] = cover_at_width(record["cover"], args.cover_width)
 
     try:
-        feed_read.write_records(Path(args.output), records)
+        feed_read.write_records(output_path, records)
     except OSError as exc:
         # Exit 2, not a traceback: an unusable --output is bad input, and the
         # previous record is still in place (the rename never happened).

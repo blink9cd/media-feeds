@@ -30,7 +30,13 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))  # for the helpers beside it
 
 from _music_probe import live_toolbox  # noqa: E402 - import follows the sys.path bootstrap above
-from _seams import DENIED_STDERR, completed, needs_toolbox, no_store  # noqa: E402 - import follows the sys.path bootstrap above
+from _seams import (  # noqa: E402 - import follows the sys.path bootstrap above
+    DENIED_STDERR,
+    MUSIC_IS_RUNNING_SCRIPT,
+    completed,
+    needs_toolbox,
+    no_store,
+)
 from album_scan import main  # noqa: E402 - import follows the sys.path bootstrap above
 
 #: One `osascript` call's outcome: an exception to raise, or a result to return.
@@ -64,9 +70,11 @@ def _answer(outcome: Outcome, args: list[str], timeout: float) -> Outcome:
 
 
 def _scripted(newest: Outcome, facts: Outcome) -> Run:
-    """A fake `run`: `newest` for the date-added query, `facts` for any other."""
+    """A fake `run`: running probe true, `newest` for date-added, `facts` otherwise."""
 
     def run(args: list[str], timeout: float) -> subprocess.CompletedProcess[str]:
+        if args[-1] == MUSIC_IS_RUNNING_SCRIPT:
+            return completed(0, stdout="true\n")
         outcome = _answer(newest if "date added" in args[-1] else facts, args, timeout)
         if isinstance(outcome, BaseException):
             raise outcome

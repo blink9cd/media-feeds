@@ -107,8 +107,9 @@ poster. Both checks and the parse carry `# fuzz-target` markers, and
 ### The token
 
 The TMDB API read token (v4) comes from the `FILM_SCAN_TMDB_TOKEN` environment
-variable, never from a command-line option, so it lands in no shell history and no
-scheduled command line. The site's scheduled refresh passes it through from the feeds
+variable or, when unset, from `film_scan.tmdb_token` in the shared config file
+(`~/.config/media_feeds/config.toml` or `--config`, mode `0600`), never from a
+command-line option, so it lands in no shell history and no scheduled command line. The site's scheduled refresh passes it through from the feeds
 env file, beside `FILM_SCAN_USERNAME`. It is sent only as the `Authorization: Bearer`
 header on the movie-details requests, which `bounded_fetch` re-attaches on a redirect
 only within the same origin. It appears in no message, log line, record, or exception
@@ -233,8 +234,9 @@ feature, not a debugging flag.
 ## Where the username comes from
 
 `--username` when given; otherwise the `FILM_SCAN_USERNAME` environment variable;
-otherwise a usage error (exit `2`, naming both). `--username` always wins over the
-variable, and an empty variable counts as unset: a half-filled identities file that
+otherwise `film_scan.username` in the shared config file (`~/.config/media_feeds/config.toml`
+or `--config`); otherwise a usage error (exit `2`). Precedence is CLI > environment >
+config, and an empty variable counts as unset: a half-filled identities file that
 exports `FILM_SCAN_USERNAME=` is refused rather than fetched as an empty path.
 
 The fallback exists because the username is a personal identifier, and a value
@@ -267,21 +269,23 @@ its privacy setting, then whether the vendor still serves the feed at all.
 
 ```text
 python film_scan.py [--username USERNAME] [--count COUNT] [--output OUTPUT]
-                    [--no-director] [--feed-file FEED_FILE]
+                    [--no-director] [--feed-file FEED_FILE] [--config CONFIG]
 ```
 
-A username is required, from `--username` or `FILM_SCAN_USERNAME`; run `--help` for
-the current default of every optional argument (this doc does not restate them, so it
-cannot drift from the parser). The TMDB token is an environment variable only, never
-an option:
+A username is required, from `--username`, `FILM_SCAN_USERNAME`, or `film_scan.username`
+in the shared config file; run `--help` for the current default of every optional argument
+(this doc does not restate them, so it cannot drift from the parser). The TMDB token is
+read from `FILM_SCAN_TMDB_TOKEN` or `film_scan.tmdb_token` in the shared config file,
+never from a CLI option:
 
-| Option          | Required | Description                                                           |
-| --------------- | -------- | --------------------------------------------------------------------- |
-| `--username`    | no*      | Letterboxd username; falls back to `FILM_SCAN_USERNAME`.              |
-| `--count`       | no       | How many most-recently-watched films to record.                       |
-| `--output`      | no       | Where to write the film record(s), relative to the working directory. |
-| `--no-director` | no       | Skip the Wikidata director lookup and record a null director.         |
-| `--feed-file`   | no       | Read the diary feed from this local file instead of fetching it.      |
+| Option          | Required | Description                                                                |
+| --------------- | -------- | -------------------------------------------------------------------------- |
+| `--username`    | no*      | Letterboxd username; falls back to `FILM_SCAN_USERNAME`.                   |
+| `--count`       | no       | How many most-recently-watched films to record.                            |
+| `--output`      | no       | Where to write the film record(s), relative to the working directory.      |
+| `--no-director` | no       | Skip the Wikidata director lookup and record a null director.              |
+| `--feed-file`   | no       | Read the diary feed from this local file instead of fetching it.           |
+| `--config`      | no       | Shared TOML config file (defaults to `~/.config/media_feeds/config.toml`). |
 
 \* Optional at the parser only: one of `--username` and `FILM_SCAN_USERNAME` must be
 set, and `main` refuses with a usage error when neither is.

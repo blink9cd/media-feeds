@@ -440,8 +440,9 @@ never needs to appear in a shell history or a scheduled command line.
 ## Where the user id comes from
 
 `--user-id` when given; otherwise the `BOOK_SCAN_USER_ID` environment variable;
-otherwise a usage error (exit `2`, naming both). `--user-id` always wins over the
-variable, and an empty variable counts as unset: a half-filled identities file that
+otherwise `book_scan.user_id` in the shared config file (`~/.config/media_feeds/config.toml`
+or `--config`); otherwise a usage error (exit `2`). Precedence is CLI > environment >
+config, and an empty variable counts as unset: a half-filled identities file that
 exports `BOOK_SCAN_USER_ID=` is refused rather than fetched as an empty id.
 
 This is the key's own treatment (above) extended to the identity, for the same reason:
@@ -564,7 +565,7 @@ python book_scan.py [--user-id USER_ID] [--count COUNT] [--cover-width COVER_WID
                      [--shelf SHELF] [--window WINDOW] [--key KEY]
                      [--output OUTPUT] [--feed-file FEED_FILE]
                      [--source {rss,csv,both,widget}] [--csv-dir CSV_DIR]
-                     [--cover-lookup | --no-cover-lookup]
+                     [--cover-lookup | --no-cover-lookup] [--config CONFIG]
 ```
 
 A user id is required when the feed or the widget is read, from `--user-id` or `BOOK_SCAN_USER_ID`,
@@ -572,19 +573,20 @@ and a folder when the export is; run `--help` for the
 current default of every optional argument (this doc does not restate them, so it
 cannot drift from the parser):
 
-| Option           | Required | Description                                                          |
-| ---------------- | -------- | -------------------------------------------------------------------- |
-| `--user-id`      | no*      | Goodreads user id; falls back to `BOOK_SCAN_USER_ID`.                |
-| `--count`        | no       | How many books to record: the newest read, or the widget's first.    |
-| `--cover-width`  | no       | Cover width to record, as the `_SX<n>_` token; downward only.        |
-| `--shelf`        | no       | Which Goodreads shelf to read.                                       |
-| `--window`       | no       | How many shelf items to request (the feed's `per_page`).             |
-| `--key`          | no       | Goodreads API key; falls back to `BOOK_SCAN_KEY` when omitted.       |
-| `--output`       | no       | Where to write the book records, relative to the working directory.  |
-| `--feed-file`    | no       | Read the feed (or widget) from this local file, not the network.     |
-| `--source`       | no       | `rss`, `csv`, `both`, or `widget`; falls back to `BOOK_SCAN_SOURCE`. |
-| `--csv-dir`      | no*      | Folder of library exports; falls back to `BOOK_SCAN_CSV_DIR`.        |
-| `--cover-lookup` | no       | Ask a coverless book's page; `--no-cover-lookup` turns it off.       |
+| Option           | Required | Description                                                                |
+| ---------------- | -------- | -------------------------------------------------------------------------- |
+| `--user-id`      | no*      | Goodreads user id; falls back to `BOOK_SCAN_USER_ID`.                      |
+| `--count`        | no       | How many books to record: the newest read, or the widget's first.          |
+| `--cover-width`  | no       | Cover width to record, as the `_SX<n>_` token; downward only.              |
+| `--shelf`        | no       | Which Goodreads shelf to read.                                             |
+| `--window`       | no       | How many shelf items to request (the feed's `per_page`).                   |
+| `--key`          | no       | Goodreads API key; falls back to `BOOK_SCAN_KEY` when omitted.             |
+| `--output`       | no       | Where to write the book records, relative to the working directory.        |
+| `--feed-file`    | no       | Read the feed (or widget) from this local file, not the network.           |
+| `--source`       | no       | `rss`, `csv`, `both`, or `widget`; falls back to `BOOK_SCAN_SOURCE`.       |
+| `--csv-dir`      | no*      | Folder of library exports; falls back to `BOOK_SCAN_CSV_DIR`.              |
+| `--cover-lookup` | no       | Ask a coverless book's page; `--no-cover-lookup` turns it off.             |
+| `--config`       | no       | Shared TOML config file (defaults to `~/.config/media_feeds/config.toml`). |
 
 \* Optional at the parser only: one of `--user-id` and `BOOK_SCAN_USER_ID` must be
 set when the feed or the widget is read, and one of `--csv-dir` and `BOOK_SCAN_CSV_DIR`

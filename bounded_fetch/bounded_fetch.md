@@ -47,12 +47,9 @@ BODY_DEADLINE_SECONDS  # 60.0
 `fetch_url` lets an HTTP error status through as `urllib.error.HTTPError`, unchanged, so a
 caller can read the status code and decide what a 404 or a 429 means to it. The refusals
 are a `ValueError` (a URL or header refused before any connection is opened, a redirect
-to http, ftp or a refused https URL, a body over the cap) or an `OSError` (the socket
-timeout, or the body deadline's `TimeoutError`). One redirect refusal is urllib's own:
-a redirect to a scheme it will not follow at all (`file:`, `data:`) raises its
-`HTTPError` before this module's handler is asked, and that message quotes the target
-URL. `HTTPError` is an `OSError`, so a caller's `except (OSError, ValueError)` around a
-fetch catches every one of them.
+to a non-https or malformed URL, a body over the cap) or an `OSError` (the socket
+timeout, or the body deadline's `TimeoutError`). `HTTPError` is an `OSError`, so a
+caller's `except (OSError, ValueError)` around a fetch catches every one of them.
 
 ## A HEAD, or a GET that reads no body, that does not follow a redirect
 
@@ -99,26 +96,27 @@ below gives.
 
 `https_url_or_none(url)` returns `url` verbatim when it carries no whitespace and no Unicode
 `C*` character (control, format, surrogate, private use, unassigned) AND
-`urllib.parse.urlsplit` then gives it the scheme `https`, a non-empty hostname, no userinfo
-and no backslash in the netloc. Everything else is `None`: `http:`, `file:`, `ftp:`,
-`data:`, `javascript:`, an `https:///x` with no host, a scheme-relative `//host/x`, an empty
-string, a `user:password@` prefix, a `\` anywhere in the netloc, and a string `urlsplit`
-itself refuses (an unclosed IPv6 bracket). That last one answers `None` rather than letting
-a `ValueError` out of a parser.
+`urllib.parse.urlsplit` then gives it the scheme `https`, a non-empty ASCII hostname that
+encodes cleanly as IDNA, a valid optional port, ASCII path and query, no userinfo, and
+neither a backslash nor `%` in the netloc. Everything else is `None`: `http:`, `file:`,
+`ftp:`, `data:`, `javascript:`, an `https:///x` with no host, a scheme-relative
+`//host/x`, an empty string, a `user:password@` prefix, `\` or `%` anywhere in the
+netloc, an invalid port, non-ASCII host/path/query, an invalid IDNA host, and a string
+`urlsplit` itself refuses (an unclosed IPv6 bracket). That last one answers `None` rather
+than letting a `ValueError` out of a parser.
 The uppercase `HTTPS://` is accepted as it is: urllib lowercases the scheme itself when it
 picks a handler.
 
 The backslash is refused because the two readers of a URL disagree on it. `urlsplit` treats
 `\` as an ordinary host character, so `https://evil.example\.wikipedia.org/x` has a
 hostname ending in `.wikipedia.org`; a browser following the URL Standard reads `\` as `/`
-in an https URL and goes to `evil.example`. A caller that admits a URL by its host suffix
-and hands it to a page as a link would link to a host its check never saw. A backslash in
-the path moves no host and is kept. The rule refuses the one character rather than
-imposing a DNS-name pattern on the host, so other unusual host characters (`%`, `^`, `|`)
-still pass, pinned by a test. None of them can end the host early in a browser: the URL
-Standard's host parser refuses `^` and `|` in a domain, and refuses any `%` still left in
-a domain after percent-decoding, so such a link is dead rather than redirected. That is
-read from the standard, not tested in a browser.
+in an https URL and goes to `evil.example`. `%` in the netloc is also refused because
+`urllib.request.Request` unquotes percent-escapes in the authority, which could smuggle
+port or userinfo delimiters. A backslash in the path moves no host and is kept. The rule
+refuses those characters rather than imposing a DNS-name pattern on the host, so `^` and
+`|` still pass, pinned by a test. Neither can end the host early in a browser: the URL
+Standard's host parser refuses `^` and `|` in a domain, so such a link is dead rather than
+redirected. That is read from the standard, not tested in a browser.
 
 The character scan runs on the raw string, before the parse, and that order is the
 point. Parsing is not filtering: `urlsplit` silently strips tab, carriage return, and line
@@ -134,14 +132,15 @@ sink, so no URL the rule rejects can reach the opener by any route, whatever a c
 handed. Its refusal message names the rule, never the URL, so a refusal cannot echo a URL
 that carries an identity.
 
-Why https-only, with no host allowlist, is enough: urllib's opener speaks `file:`, `ftp:`, and
-`data:` as readily as https, and the rule keeps every one of those from being opened at all.
-An https request to an internal address (a loopback, a link-local metadata service, a
-private range) fails at the TLS handshake, on certificate verification, before any request
-line is sent: no public authority issues a certificate for a private address. That covers
-the FIRST hop only: redirects are followed, and where a server sends one is the server's to
-say, within the next section's limits. That is an accepted risk, not a guarantee that
-nothing internal is ever reached.
+Why https-only, with no host allowlist, is enough: `build_opener` and
+`build_no_follow_opener` strip urllib's `FileHandler`, `FTPHandler`, and `DataHandler`
+while keeping `ProxyHandler` and `HTTPSHandler`, and the URL rule keeps every non-https
+scheme from being opened at all. An https request to an internal address (a loopback, a
+link-local metadata service, a private range) fails at the TLS handshake, on certificate
+verification, before any request line is sent: no public authority issues a certificate
+for a private address. That covers the FIRST hop only: redirects are followed, and where a
+server sends one is the server's to say, within the next section's limits. That is an
+accepted risk, not a guarantee that nothing internal is ever reached.
 
 ## A redirect goes only to https, and carries the caller's headers only in-origin
 
@@ -152,18 +151,19 @@ hop. Left alone, a server could redirect a fetch onto plain http, or hand a call
 
 - `build_request` attaches the caller's headers with `Request.add_unredirected_header`,
   which the stock handler never copies to a redirect.
-- `build_opener(headers)`, which `fetch_url` opens through, replaces the stock handler with
-  one that refuses, with `ValueError`, any redirect whose target `https_url_or_none`
-  rejects (plain http and ftp included), or whose port cannot be read, closing the
-  redirect's own response first; and that re-attaches the caller's headers only when the
-  target's scheme, host and port are the redirecting request's. A path moved on the same
-  server (a trailing slash, a renamed feed) still gets the User-Agent it may require;
-  another host, or another port on the same host, gets none of them.
+- `build_opener(headers)`, which `fetch_url` opens through, strips `FileHandler`,
+  `FTPHandler`, and `DataHandler`, and installs a redirect handler that overrides
+  `http_error_302` (`301`, `303`, `307`, and `308`) to validate `Location` up front,
+  refuse any non-https or malformed target with `ValueError` without quoting the URL,
+  close the redirect response without an unbounded `fp.read()`, and re-attach the caller's
+  headers only when the target's scheme, host, and port match the redirecting request's.
+  A path moved on the same server (a trailing slash, a renamed feed) still gets the
+  User-Agent it may require; another host, or another port on the same host, gets none of
+  them.
 
-Which redirects are followed at all is still urllib's: a 302 answering a `PUT`, say, is
-raised as `HTTPError` exactly as before, and so is a redirect to a scheme urllib will not
-follow (`file:`, `data:`), which its own `http_error_302` refuses before this handler is
-asked, with a message that quotes the target URL.
+Which redirect status codes are followed at all is still urllib's: a 302 answering a
+`PUT`, say, is raised as `HTTPError` exactly as before, and redirect loop limits
+(`max_repeats`, `max_redirections`) remain enforced.
 
 ## Every header is printable ASCII
 
@@ -219,6 +219,12 @@ caller's existing `except (OSError, ValueError)`. `read_body` takes `limit`, `de
 an injectable monotonic `clock` as keywords, so the deadline is proven by handing it readings
 rather than by waiting one out. `ChunkReader` is the `read1` protocol it needs, which an HTTP
 response and `io.BytesIO` both provide.
+
+**Residual `http.client` chunk framing bound:** on a chunked transfer-encoding response,
+`http.client.HTTPResponse.read1` delegates chunk-size header lines and trailing headers to
+internal `readline(_MAXLINE + 1)` calls (64 KiB per line, bounded by the per-socket
+timeout rather than `BODY_DEADLINE_SECONDS` until the line completes). That is a stdlib
+`http.client` boundary and is accepted within the socket-timeout budget.
 
 ## The network seam, and why it is not mocked
 

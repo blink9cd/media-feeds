@@ -31,6 +31,7 @@ _SUITE_DIR = _HERE / "tests"
 _MIN_TESTS_BY_FILE: dict[str, int] = {
     "test_parse.py": 25,
     "test_film_scan_cli.py": 22,
+    "test_film_scan_config.py": 3,
     "test_film_scan_count.py": 5,
     "test_film_scan_failures.py": 5,
     "test_film_scan_fuzz.py": 1,

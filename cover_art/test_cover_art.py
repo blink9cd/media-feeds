@@ -62,7 +62,7 @@ _MIN_TESTS_BY_FILE: dict[str, int] = {
     "test_artwork_match_symbols.py": 37,
     # A redirect off https is never followed, through the real opener with urllib's
     # protocol handlers scripted.
-    "test_artwork_redirect.py": 3,
+    "test_artwork_redirect.py": 6,
     # `artwork_url` against a fake fetcher, one branch of the parse per test: the
     # wrong-album guard, the URL rewrite, every malformed field and body, and every
     # failure that must come back as no cover rather than an exception.
@@ -75,7 +75,7 @@ _MIN_TESTS_BY_FILE: dict[str, int] = {
     "test_candidate_pool.py": 2,
     # cover_art's copies of the bounded read and the redirect rule held to
     # bounded_fetch's originals, case by case.
-    "test_fetch_parity.py": 7,
+    "test_fetch_parity.py": 10,
     # Always 4: the live class is loaded and counted whether or not COVER_ART_OFFLINE
     # later skips it at run time, beside the reachability probe's own classification.
     "test_live_artwork.py": 4,

@@ -77,6 +77,13 @@ class UserIdResolutionTest(unittest.TestCase):
         os.environ.pop(book_scan.SOURCE_ENV, None)
         os.environ.pop(book_scan.CSV_DIR_ENV, None)
         self.addCleanup(env_patcher.stop)
+        cfg_patcher = patch.object(
+            book_scan.feed_read,
+            "default_config_path",
+            return_value=Path(self._tmp.name) / "no_config.toml",
+        )
+        cfg_patcher.start()
+        self.addCleanup(cfg_patcher.stop)
 
     def test_the_env_name_is_the_one_the_live_suite_reads(self) -> None:
         self.assertEqual(book_scan.USER_ID_ENV, _ENV_NAME)

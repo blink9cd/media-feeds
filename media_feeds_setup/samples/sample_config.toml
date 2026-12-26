@@ -1,0 +1,8 @@
+[paths]
+output_dir = "./out"
+
+[film_scan]
+username = "sample-letterboxd-user"
+
+[book_scan]
+user_id = "12345678"

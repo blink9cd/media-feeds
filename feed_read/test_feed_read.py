@@ -35,6 +35,7 @@ sys.path.insert(0, str(_HERE))
 # Restated, not derived: a floor computed from discovery would compare discovery against
 # itself and pass for an empty suite, which is the defect this guard exists to catch.
 _MIN_TESTS_BY_FILE: dict[str, int] = {
+    "test_feed_read_config.py": 18,
     # The whole project's literal environment reads against [tool.gate_cache] env,
     # both directions, plus the scanner recognizing each read form (a literal or a
     # module-level constant) and no write, and reporting a read it cannot name.

@@ -95,9 +95,10 @@ _DEFAULT_OUTPUT = "src/data/films.json"
 USERNAME_ENV = "FILM_SCAN_USERNAME"
 
 #: The TMDB API read token (v4), sent only as an `Authorization: Bearer` header on
-#: TMDB's movie-details requests. Read from the environment only (a scheduled caller
-#: passes it through from its own environment), so it never appears on a command line, and no
-#: message, log line, or record ever carries its value. Unset or empty: no posters.
+#: TMDB's movie-details requests. Read from the environment (`FILM_SCAN_TMDB_TOKEN`) or,
+#: when unset, from `film_scan.tmdb_token` in the shared config file (mode `0600`), never
+#: from a command-line option; no message, log line, or record ever carries its value.
+#: Unset or empty in both: no posters.
 TMDB_TOKEN_ENV = "FILM_SCAN_TMDB_TOKEN"
 
 _EXIT_OK = 0
@@ -186,22 +187,33 @@ def build_parser() -> argparse.ArgumentParser:
             "which makes a refresh reproducible with no network call."
         ),
     )
+    parser.add_argument(
+        "--config",
+        type=Path,
+        default=None,
+        help=(
+            "Shared media-feeds TOML config file. Falls back to "
+            "~/.config/media_feeds/config.toml when present; CLI options and "
+            "environment variables take precedence."
+        ),
+    )
     return parser
 
 
 def _poster_lookup(
-    offline: bool, poster_fetch: feed_read.HeaderFetcher
+    offline: bool,
+    poster_fetch: feed_read.HeaderFetcher,
+    config_token: str | None = None,
 ) -> PosterLookup:
     """The poster lookup this run uses: TMDB with the token, or none at all.
 
     None on an offline (`--feed-file`) run, which must make no network call, and
-    none when `TMDB_TOKEN_ENV` is unset or empty, said once on stderr, by the
-    variable's name, never a value. Statement form, for the coverage reason `main`
-    records.
+    none when `TMDB_TOKEN_ENV` and the config token are both unset or empty, said
+    once on stderr, by the variable's name, never a value.
     """
     if offline:
         return _no_poster
-    token = os.environ.get(TMDB_TOKEN_ENV)
+    token = os.environ.get(TMDB_TOKEN_ENV) or config_token
     if not token:
         print(
             f"film_scan: {TMDB_TOKEN_ENV} is unset, so no film gets a poster",
@@ -249,23 +261,26 @@ def main(
     # terminal, and a locale-derived encoding would fail on any non-ASCII film title.
     stdio_utf8.force_utf8_streams(sys.stdout, sys.stderr)
     parser = build_parser()
-    args = parser.parse_args(argv)
+    args = parser.parse_args(argv, namespace=argparse.Namespace(output=None))
+    try:
+        cfg = feed_read.load_config(args.config, explicit=args.config is not None)
+    except feed_read.ConfigError as exc:
+        print(f"film_scan: {exc}", file=sys.stderr)
+        return _EXIT_BAD_INPUT
 
-    # Validate the identity before the feed branch, from either source: the parser
-    # cannot see the environment, so the refusal lives here, and stays a usage error
-    # (exit 2 with the usage line) rather than a feed error. Statement form, not a
-    # conditional expression: coverage.py emits branch arcs for an if/else statement
-    # but none for `x if cond else y`, so an untested side would hide behind a
-    # truthful 100%. Falsiness, not `is None`, on the second test: a half-filled
-    # identities file exports `FILM_SCAN_USERNAME=`, and an empty username would
-    # otherwise fetch `https://letterboxd.com//rss/`.
+    # Validate the identity before the feed branch: CLI > env > config.
     username = args.username
     if username is None:
         username = os.environ.get(USERNAME_ENV)
     if not username:
+        username = cfg.film_username
+    if not username:
         parser.error(
             f"--username is required: pass it, or set {USERNAME_ENV} in the environment"
         )
+    output_path = feed_read.resolve_output_path(
+        args.output, _DEFAULT_OUTPUT, cfg.output_dir
+    )
 
     try:
         # Statement form again, for the reason given above.
@@ -304,13 +319,15 @@ def main(
         items,
         args.count,
         lookup=resolve,
-        poster_lookup=_poster_lookup(args.feed_file is not None, poster_fetch),
+        poster_lookup=_poster_lookup(
+            args.feed_file is not None, poster_fetch, cfg.film_tmdb_token
+        ),
     )
     if not records:
         print("film_scan: no film found in the diary feed", file=sys.stderr)
         return _EXIT_NO_FILM
     try:
-        feed_read.write_records(Path(args.output), records)
+        feed_read.write_records(output_path, records)
     except OSError as exc:
         # Exit 2, not a traceback: an unusable --output is bad input, and the
         # previous record is still in place (the rename never happened).

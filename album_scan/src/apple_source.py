@@ -18,17 +18,19 @@ The toolbox is located at run time, in this order:
 The search deliberately looks above this checkout, which is where a sibling clone is.
 What keeps that from importing whatever happens to be there: the walk stops at the home
 folder (home is the last ancestor searched, for a checkout under it); a candidate counts
-only when it holds both tool modules and it, its two tool folders and their modules are
-owned by the current user and writable by no other (a named one failing that is
+only when it holds both tool modules, neither it nor any transitive module or
+subdirectory inside it (including `src/`, vendored helper folders, and top-level `.py`
+files) uses a symlink or resolves outside the toolbox folder, and on POSIX every checked
+path is owned by the current user and writable by no other (a named one failing that is
 refused); album_scan appends the folders to `sys.path`, so the standard library and this
 project's own modules keep every name they already resolve; and nothing is searched for
 unless the operator asked for Music.app. Appending is album_scan's half only: the
 toolbox's own modules run their own bootstraps once imported, and those may insert their
 own folders ahead of everything else.
 
-On Windows the user and mode check is skipped: stat reports neither a POSIX user id
-nor group/other write bits there, so the check would refuse nothing it could see, and
-folder access is governed by ACLs this module does not read.
+On Windows the user and mode check is skipped (stat reports neither a POSIX user id nor
+group/other write bits there, and folder access is governed by ACLs this module does not
+read), while symlink and toolbox-containment checks still run.
 
 The toolbox's answers come back in its own types, and are converted here into this
 project's: `cover_art.AlbumRef` and `record_builder.AlbumFacts`. Each project keeps its
@@ -63,6 +65,15 @@ TOOLBOX_FOLDER_NAMES = ("apple_music_toolbox", "apple-music-toolbox")
 _RECENTLY_ADDED = "recently_added"
 _ALBUM_STATS = "album_stats"
 _TOOLBOX_MODULES = (_RECENTLY_ADDED, _ALBUM_STATS)
+
+#: Optional sibling helper directories at the toolbox root that its entry points import
+#: when vendored inside a standalone toolbox checkout.
+_TOOLBOX_HELPER_DIRS = (
+    "bounded_run",
+    "stdio_utf8",
+    "help_formatter",
+    "live_pid_guard",
+)
 
 #: The group- and world-write bits: a toolbox path either is set on is one another
 #: account could swap code into, so it is not imported.
@@ -165,21 +176,74 @@ def current_uid() -> int | None:
     return os.geteuid()
 
 
+def _raise_os_error(exc: OSError) -> None:
+    """Re-raise an `os.walk` error so unreadable subdirectories fail closed."""
+    raise exc
+
+
+def _walk_dir_entries(directory: Path) -> list[Path]:
+    """`directory` plus every descendant entry, without following symlinks."""
+    entries: list[Path] = [directory]
+    if os.path.islink(directory):
+        return entries
+    for dirpath, dirnames, filenames in os.walk(
+        directory, followlinks=False, onerror=_raise_os_error
+    ):
+        base = Path(dirpath)
+        # Sort for deterministic refusal order; dirnames includes symlinked subdirs.
+        entries.extend(base / name for name in sorted(dirnames))
+        entries.extend(base / name for name in sorted(filenames))
+    return entries
+
+
+def _toolbox_paths(folder: Path) -> list[Path]:
+    """Every toolbox path that must be trusted before importing the toolbox."""
+    if os.path.islink(folder):
+        return [folder]
+    paths: list[Path] = [folder]
+    for name in _TOOLBOX_MODULES:
+        paths.extend(_walk_dir_entries(folder / name))
+    for name in (*_TOOLBOX_HELPER_DIRS, "src"):
+        candidate = folder / name
+        if os.path.lexists(candidate):
+            paths.extend(_walk_dir_entries(candidate))
+    for child in sorted(folder.iterdir(), key=lambda p: p.name):
+        if child.suffix == ".py":
+            paths.append(child)
+    return paths
+
+
 def untrusted_reason(folder: Path, uid: int | None) -> str | None:
     """Why the toolbox at `folder` must not be imported, or None when it may be.
 
-    Checks the folder, its two tool folders, and their two modules: each must be owned
-    by `uid` and writable by neither group nor others, since any one of them writable
-    by another account lets that account replace the code imported. `uid` None (the
-    Windows case, `current_uid`) checks nothing. `folder` must already pass
-    `is_toolbox`, so every path checked exists.
+    Checks the toolbox folder, its two tool folders and their nested subdirectories
+    and files (such as `src/` or sibling modules), any present vendored helper
+    directories (`bounded_run/`, `stdio_utf8/`, `help_formatter/`, `live_pid_guard/`,
+    `src/`), and top-level `.py` files. Refuses symlinks and any path resolving
+    outside `folder` on every platform; when `uid` is not None (POSIX), also requires
+    every checked path to be owned by `uid` and writable by neither group nor others.
+    `folder` must already pass `is_toolbox`, so every required path checked exists.
     """
-    if uid is None:
-        return None
-    tool_folders = [folder / name for name in _TOOLBOX_MODULES]
-    modules = [folder / name / f"{name}.py" for name in _TOOLBOX_MODULES]
-    for path in (folder, *tool_folders, *modules):
-        info = path.stat()
+    try:
+        root = folder.resolve()
+        paths = _toolbox_paths(folder)
+    except OSError:
+        return "cannot be inspected"
+    for path in paths:
+        try:
+            info = path.stat(follow_symlinks=False)
+        except OSError:
+            return "cannot be inspected"
+        if stat.S_ISLNK(info.st_mode):
+            return "uses a symlink"
+        try:
+            resolved = path.resolve()
+        except OSError:
+            return "cannot be inspected"
+        if not resolved.is_relative_to(root):
+            return "resolves outside the toolbox folder"
+        if uid is None:
+            continue
         if info.st_uid != uid:
             return "is not owned by the current user"
         if info.st_mode & _SHARED_WRITE:

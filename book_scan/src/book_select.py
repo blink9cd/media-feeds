@@ -48,28 +48,38 @@ _SOURCE_NAMES = {
 SourceResult = list[Candidate] | int
 
 
-def resolve_source(parser: argparse.ArgumentParser, given: str | None) -> str:
-    """`--source`, else `BOOK_SCAN_SOURCE`, else the default; a usage error if invalid.
-
-    Statement form, not a conditional expression, for the coverage reason `goodreads_rss._rating` gives, and
-    falsiness on the second test: an empty variable counts as unset. Only the variable
-    can be invalid here, since the parser checks the option's choices itself; the
-    refusal names the variable, never its value, though the value is no secret.
-    """
-    source = given
-    if source is None:
-        source = os.environ.get(SOURCE_ENV)
-    if not source:
-        source = DEFAULT_SOURCE
+def resolve_source(
+    parser: argparse.ArgumentParser,
+    given: str | None,
+    config_source: str | None = None,
+) -> str:
+    """`--source`, else `BOOK_SCAN_SOURCE`, else config, else default; usage error if invalid."""
+    if given is not None:
+        source = given
+        origin = "--source"
+    else:
+        from_env = os.environ.get(SOURCE_ENV)
+        if from_env:
+            source = from_env
+            origin = SOURCE_ENV
+        elif config_source:
+            source = config_source
+            origin = "book_scan.source"
+        else:
+            source = DEFAULT_SOURCE
+            origin = "--source"
     if source not in SOURCES:
-        parser.error(f"{SOURCE_ENV} must be one of: {', '.join(SOURCES)}")
+        parser.error(f"{origin} must be one of: {', '.join(SOURCES)}")
     return source
 
 
 def resolve_csv_dir(
-    parser: argparse.ArgumentParser, given: Path | None, source: str
+    parser: argparse.ArgumentParser,
+    given: Path | None,
+    source: str,
+    config_csv_dir: str | None = None,
 ) -> Path | None:
-    """`--csv-dir`, else `BOOK_SCAN_CSV_DIR`; a usage error when csv is read without one.
+    """`--csv-dir`, else `BOOK_SCAN_CSV_DIR`, else config; usage error when csv needs one.
 
     Only `csv` and `both` read the export, so only they refuse a missing folder.
 
@@ -81,6 +91,8 @@ def resolve_csv_dir(
         from_env = os.environ.get(CSV_DIR_ENV)
         if from_env:
             csv_dir = Path(from_env)
+        elif config_csv_dir:
+            csv_dir = Path(config_csv_dir)
     if csv_dir is None:
         if source in ("csv", "both"):
             parser.error(

@@ -268,18 +268,20 @@ holds both tool folders:
 The search reaches above this checkout on purpose, since that is where a sibling clone
 sits, so four things bound what it can pick up. It stops at the home folder, so
 nothing above it is ever imported from. A candidate counts only when it holds both tool
-modules, and when it, its two tool folders and their two modules are all owned by the
-current user and writable by neither group nor others, since a folder another account
-can write is one it can swap code into; one failing that is passed over for the next
-candidate. album_scan appends the toolbox's two folders to `sys.path`, never
-prepends them, so the standard library and this project's own modules keep every name
-they already resolve. Once imported, though, the toolbox's own modules run their own
-bootstraps, which may insert their own folders ahead of everything. And nothing is searched
-for, or imported, unless the run asked for `--source music` or `auto`.
+modules, neither it nor any transitive module or subdirectory inside it (including `src/`,
+vendored helper folders, and top-level `.py` files) uses a symlink or resolves outside
+the toolbox folder, and on POSIX every checked path is owned by the current user and
+writable by neither group nor others, since a path another account can write is one it
+can swap code into; one failing that is passed over for the next candidate. album_scan
+appends the toolbox's two folders to `sys.path`, never prepends them, so the standard
+library and this project's own modules keep every name they already resolve. Once
+imported, though, the toolbox's own modules run their own bootstraps, which may insert
+their own folders ahead of everything. And nothing is searched for, or imported, unless
+the run asked for `--source music` or `auto`.
 
-On Windows the user and mode check is skipped: stat reports no POSIX user id and no
-group/other write bits there, so it could refuse nothing, and folder access is governed
-by ACLs this tool does not read.
+On Windows the user and mode check is skipped (stat reports no POSIX user id and no
+group/other write bits there, and folder access is governed by ACLs this tool does not
+read), while symlink and toolbox-containment checks still run.
 
 A folder named by the option or the variable that is not a toolbox, or that fails the
 user and mode check, is refused rather than passed over, since the operator asked
@@ -621,9 +623,10 @@ fallback wrote is the folder scan's, and is replaced by Music.app's on that re-r
 
 ```text
 python album_scan.py [--source {folder,music,auto}] [--library LIBRARY]
-                     [--toolbox TOOLBOX] [--count COUNT] [--output OUTPUT]
-                     [--artwork-px ARTWORK_PX] [--artwork-format {webp,jpg}]
-                     [--no-artwork] [--cover-report COVER_REPORT]
+                     [--toolbox TOOLBOX] [--count COUNT] [--config CONFIG]
+                     [--output OUTPUT] [--artwork-px ARTWORK_PX]
+                     [--artwork-format {webp,jpg}] [--no-artwork]
+                     [--cover-report COVER_REPORT]
                      [--favorite-min-stars {1,2,3,4,5}] [--no-favorites]
 ```
 
@@ -636,6 +639,7 @@ not restate them, so it cannot drift from the parser):
 | `--library`            | no       | Music library root, laid out as `Artist/Album/`. Ignored under `--source music`.     |
 | `--toolbox`            | no       | The apple-music-toolbox folder, for `music` and `auto`; see "Finding the toolbox".   |
 | `--count`              | no       | How many most-recently-added albums to record; see the section above.                |
+| `--config`             | no       | Shared TOML config file (defaults to `~/.config/media_feeds/config.toml`).           |
 | `--output`             | no       | Where the record(s) go: `-` is stdout. Missing parents are created; `~` is home.     |
 | `--artwork-px`         | no       | Cover-art edge length in pixels, at least one; `cover_art.md` has the why.           |
 | `--artwork-format`     | no       | Cover-art file format; webp is much smaller than jpg at the same size.               |

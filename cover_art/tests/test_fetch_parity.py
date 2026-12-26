@@ -1,8 +1,8 @@
 """cover_art's copies of bounded_fetch's read, redirect and URL rules agree with it.
 
 `cover_art._read_body`, `src/artwork_redirect.py`'s `HttpsOnlyRedirect` and
-`cover_art._is_recordable_url` are kept as copies of the shared `bounded_fetch`
-library's `read_body`, its redirect handler and `https_url_or_none`, because
+`src/artwork_url_rule.py`'s `is_recordable_url` are kept as copies of the shared
+`bounded_fetch` library's `read_body`, its redirect handler and `https_url_or_none`, because
 cover_art depends on nothing outside its own folder (`cover_art.md`, "Why this is its
 own folder"). A copy drifts in silence, so this module runs both sides on the
 same cases and fails the moment they disagree. Where they differ on purpose, the
@@ -42,6 +42,7 @@ sys.path += [str(_TOOL_ROOT.parent / _LIBRARY)]
 import bounded_fetch  # noqa: E402 - import follows the sys.path bootstrap above
 import cover_art  # noqa: E402 - import follows the sys.path bootstrap above
 from artwork_redirect import HttpsOnlyRedirect  # noqa: E402 - the same bootstrap
+from artwork_url_rule import is_recordable_url  # noqa: E402 - the same bootstrap
 from _offline_guard import setUpModule, tearDownModule  # noqa: E402, F401 - the bootstrap above; unittest calls the hooks by name
 
 #: Sized so each case reads as arithmetic: two-byte chunks against a four-byte cap.
@@ -117,6 +118,18 @@ _USERINFO = (
 _UNREADABLE_PORT = (
     "https://example.com:port/x",
     "https://example.com:99999/x",
+)
+#: A host urllib would unquote or cannot encode, and any text outside ASCII that would
+#: be sent: a `%` in the host, a non-ASCII host, path or query, and a host with an empty
+#: or an over-long label.
+_HOST_OR_TEXT_NOT_SENDABLE = (
+    "https://evil.example%5C.wikipedia.org/x",
+    "https://ev%il.example/x",
+    "https://b\u00fccher.example/x",
+    "https://example.com/\u00fc",
+    "https://example.com/x?q=\u00fc",
+    "https://a..b.example/x",
+    f"https://{'a' * 64}.example/x",
 )
 #: Any whitespace, and any character whose Unicode category starts with "C": control
 #: (NUL, DEL), format (a zero-width space) and private use, each written as an escape.
@@ -232,7 +245,7 @@ class BodyReaderParityTest(unittest.TestCase):
 
 
 class RedirectParityTest(unittest.TestCase):
-    """The two redirect handlers agree, except on three listed differences."""
+    """The two redirect handlers agree, except on four listed differences."""
 
     def _assert_both(
         self, urls: Iterable[str], verdict_start: str, *, closed: bool
@@ -270,6 +283,11 @@ class RedirectParityTest(unittest.TestCase):
     ) -> None:
         self._assert_only_the_copy_follows(_UNREADABLE_PORT)
 
+    def test_known_difference_an_unsendable_host_or_text_is_followed_only_by_the_copy(
+        self,
+    ) -> None:
+        self._assert_only_the_copy_follows(_HOST_OR_TEXT_NOT_SENDABLE)
+
     def test_known_difference_raw_whitespace_or_unicode_c_is_followed_only_by_the_copy(
         self,
     ) -> None:
@@ -277,21 +295,19 @@ class RedirectParityTest(unittest.TestCase):
 
 
 #: URLs the recording rule and bounded_fetch's URL rule must judge alike, beyond the
-#: redirect cases above: a backslash in the path, a percent-encoded backslash in the host,
-#: and hosts with other unusual characters both rules accept.
+#: redirect cases above, and that both accept: a backslash in the path, an empty port, a
+#: non-ASCII fragment (never sent), and hosts with other unusual characters.
 _URL_RULE_EXTRAS = (
     "https://example.com/a\\b",
-    # Both admit it, since it holds no raw backslash. A browser decodes the host to
-    # `evil.example\.wikipedia.org` and refuses it: a dead link, not another host.
-    "https://evil.example%5C.wikipedia.org/x",
-    "https://ev%il.example/x",
+    "https://example.com:/x",
+    "https://example.com/x#\u00fc",
     "https://ev^il.example/x",
     "https://ev|il.example/x",
 )
 
 
 class RecordableUrlParityTest(unittest.TestCase):
-    """`_is_recordable_url` is bounded_fetch's `https_url_or_none`, case for case.
+    """`is_recordable_url` is bounded_fetch's `https_url_or_none`, case for case.
 
     The two rules must match character for character; this holds them to it, since
     they were written apart and one has been weaker before.
@@ -303,15 +319,22 @@ class RecordableUrlParityTest(unittest.TestCase):
             *_BOTH_REFUSE,
             *_USERINFO,
             *_UNREADABLE_PORT,
+            *_HOST_OR_TEXT_NOT_SENDABLE,
             *_RAW_WHITESPACE_OR_UNICODE_C,
             *_URL_RULE_EXTRAS,
         )
         for url in cases:
             with self.subTest(url=url):
                 self.assertEqual(
-                    cover_art._is_recordable_url(url),
+                    is_recordable_url(url),
                     bounded_fetch.https_url_or_none(url) is not None,
                 )
+
+    def test_both_rules_accept_the_unusual_urls_listed_as_accepted(self) -> None:
+        for url in _URL_RULE_EXTRAS:
+            with self.subTest(url=url):
+                self.assertTrue(is_recordable_url(url))
+                self.assertEqual(bounded_fetch.https_url_or_none(url), url)
 
 
 if __name__ == "__main__":

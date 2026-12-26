@@ -36,6 +36,7 @@ _BOOTSTRAPPED: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("book_scan/src/goodreads_widget.py", ()),
     ("album_scan/album_scan.py", ("--help",)),
     ("cover_art/cover_art.py", ()),
+    ("media_feeds_setup/media_feeds_setup.py", ("--help",)),
 )
 
 #: A generous ceiling for each child: a hung tool must fail this suite, not hang it.

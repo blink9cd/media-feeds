@@ -8,7 +8,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "media-feeds"
-version = "0.4.0"
+version = "0.5.0"
 description = "Feed adapters: public media RSS and a local music library in, the committed JSON records a site renders out"
 readme = "README.md"
 license = "AGPL-3.0-or-later"
@@ -70,11 +70,13 @@ mypy_path = [
   "$MYPY_CONFIG_FILE_DIR/help_formatter",
   "$MYPY_CONFIG_FILE_DIR/bounded_fetch",
   "$MYPY_CONFIG_FILE_DIR/feed_read",
+  "$MYPY_CONFIG_FILE_DIR/feed_read/src",
   "$MYPY_CONFIG_FILE_DIR/wikidata_director",
   # album_scan reaches cover_art as a sibling, and cover_art.py puts its private src/ on
   # sys.path at runtime, so `import artwork_match` needs its own entry.
   "$MYPY_CONFIG_FILE_DIR/cover_art",
   "$MYPY_CONFIG_FILE_DIR/cover_art/src",
+  "$MYPY_CONFIG_FILE_DIR/album_scan/src",
   "$MYPY_CONFIG_FILE_DIR/library_walk",
   # stdio_utf8's suites run their children through bounded_run, and bounded_run.py
   # puts its private src/ on sys.path at load time, which mypy cannot see either.

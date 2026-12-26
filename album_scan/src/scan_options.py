@@ -53,9 +53,9 @@ class ScanHelpFormatter(help_formatter.RawNoneHidingFormatter):
     re-wraps the epilog into one unbroken block: its paragraph breaks vanish and even a
     short heading like "Exit codes:" can be split across a line.
 
-    The shared base composes the two: the defaults half overrides `_get_help_string`
-    and the raw half `_fill_text`, so there is no conflict to resolve. Because
-    `_fill_text` no longer wraps, the epilog below is hard-wrapped by hand.
+    The shared base composes the two: both halves define the wrap methods, and the
+    defaults half's overrides hand off to the raw half, so the epilog's own line breaks
+    win. Because `_fill_text` no longer wraps, the epilog below is hard-wrapped by hand.
 
     The defaults half also hides a `None` default, which is no value a person could
     type; each such option's help says what leaving it out means ("Unset: ..."). Below

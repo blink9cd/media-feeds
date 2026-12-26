@@ -44,6 +44,22 @@ from bounded_fetch import ChunkReader as ChunkReader
 from bounded_fetch import https_url_or_none as https_url_or_none
 from bounded_fetch import read_body as read_body
 
+# Private sibling config module, re-exported here so every adapter that already
+# imports `feed_read` gets shared config support without extending its own bootstrap.
+sys.path.insert(0, str(Path(__file__).resolve().parent / "src"))
+from feed_config import (  # noqa: E402,F401 - follows the insert above; re-exports
+    DEFAULT_CONFIG_REL,
+    ConfigError,
+    MediaFeedsConfig,
+    check_config_permissions,
+    config_has_secret,
+    default_config_path,
+    load_config,
+    render_config_toml,
+    resolve_output_path,
+    write_config,
+)
+
 #: `(url, timeout_seconds) -> body`: the injection seam every adapter defaults to
 #: `real_fetch` and every unit test replaces with a fake.
 Fetcher = Callable[[str, float], bytes]
@@ -258,7 +274,7 @@ def terminal_safe_text(value: str) -> str:
 
     album_scan and cover_art apply the same rule at their own echo sites, in their own
     copy: they deliberately share no code with this module, as `https_url_or_none` and
-    cover_art's `_is_recordable_url` already do.
+    cover_art's `is_recordable_url` already do.
     """
     return "".join(
         f"\\x{ord(char):02x}"

@@ -53,6 +53,7 @@ _MIN_TESTS_BY_FILE: dict[str, int] = {
     # parse time, and the arm where Music.app's facts are handed to the lookup as
     # tiebreakers. The --source dispatch tests are in test_source_selection.py.
     "test_album_scan_cli.py": 18,
+    "test_album_scan_config.py": 4,
     # --source dispatch (folder by default), including --source music at --count above
     # one driven end to
     # end through main with an injected `run` returning three distinct albums' worth
@@ -172,6 +173,9 @@ _MIN_TESTS_BY_FILE: dict[str, int] = {
     # or with favorites declined. And the lookback window read only from a positive,
     # non-bool integer.
     "test_toolbox_lookup.py": 20,
+    # Transitive toolbox trust checks: nested src/ modules, vendored helper dirs,
+    # top-level modules, symlinks, containment inside the toolbox root, and stat errors.
+    "test_toolbox_trust.py": 8,
     # The Music.app arms a standalone clone, which has no toolbox to drive, must still
     # run, through a stand-in toolbox written to a temporary folder: Music.app
     # reporting no album (exit 1, the library unnamed), Music.app's year and track

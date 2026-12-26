@@ -81,15 +81,34 @@ class TestHttpsUrlOrNone(unittest.TestCase):
         url = "https://host.example/a\\b"
         self.assertEqual(bounded_fetch.https_url_or_none(url), url)
 
+    def test_percent_in_netloc_invalid_port_non_ascii_and_bad_idna_are_none(
+        self,
+    ) -> None:
+        # `%` in netloc is unquoted by urllib.request.Request._parse, allowing
+        # authority smuggling; invalid ports, non-ASCII wire parts, and hosts
+        # that fail IDNA encoding would otherwise raise inside http.client with
+        # messages quoting the URL.
+        for label, url in (
+            ("percent in netloc", "https://ev%il.example/x"),
+            ("percent-encoded port", "https://example.org%3A443/x"),
+            ("out-of-range port", "https://example.org:99999/x"),
+            ("non-numeric port", "https://example.org:p0rt/x"),
+            ("non-ascii host", "https://caf\u00e9.example/x"),
+            ("non-ascii path", "https://example.org/caf\u00e9"),
+            ("non-ascii query", "https://example.org/x?q=caf\u00e9"),
+            ("empty idna label", "https://a..b/x"),
+            ("overlong idna label", "https://" + "a" * 64 + ".example/x"),
+        ):
+            with self.subTest(label):
+                self.assertIsNone(bounded_fetch.https_url_or_none(url))
+
     def test_other_unusual_host_characters_are_accepted_today(self) -> None:
-        # Pinned, not endorsed: the rule refuses a backslash rather than imposing a
-        # DNS-name pattern. None of these can end the host early in a browser: the
-        # URL Standard's host parser refuses `^` and `|` in a domain, and any `%`
-        # left in a domain after percent-decoding, so such a link is dead (read from
-        # the standard, not tested in a browser). A change here is a decision, so it
+        # Pinned, not endorsed: the rule refuses `\` and `%` in the netloc rather
+        # than imposing a DNS-name pattern. Neither `^` nor `|` can end the host
+        # early in a browser: the URL Standard's host parser refuses both in a
+        # domain, so such a link is dead. A change here is a decision, so it
         # fails a test.
         for url in (
-            "https://ev%il.example/x",
             "https://ev^il.example/x",
             "https://ev|il.example/x",
         ):

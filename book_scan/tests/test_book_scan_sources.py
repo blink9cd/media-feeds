@@ -84,6 +84,23 @@ class SourceSettingTest(SourceCase):
     def test_an_invalid_option_is_a_usage_error(self) -> None:
         self.usage_error("--source", "carrier-pigeon", "--user-id", A_USER_ID)
 
+    def test_resolve_source_invalid_cli_argument_names_source_option(self) -> None:
+        import contextlib
+        import io
+
+        parser = book_scan.build_parser()
+        stderr = io.StringIO()
+        with (
+            contextlib.redirect_stderr(stderr),
+            self.assertRaises(SystemExit) as ctx,
+        ):
+            book_scan.resolve_source(parser, "carrier-pigeon")
+        self.assertEqual(ctx.exception.code, 2)
+        err_text = stderr.getvalue()
+        self.assertIn("--source", err_text)
+        self.assertNotIn(_SOURCE_ENV, err_text)
+        self.assertNotIn("carrier-pigeon", err_text)
+
     def test_a_csv_run_needs_no_user_id(self) -> None:
         code, _, _ = self.run_main(
             "--source", "csv", "--csv-dir", str(self.exports), "--no-cover-lookup"

@@ -227,8 +227,10 @@ in an `<img src>` on a page. So a URL is recorded only when it is an `https` URL
 a host and nothing else: no other scheme (`javascript:`, `data:`, `file:`, plain
 `http:`), no scheme-relative `//host`, no `user:password@` prefix, no backslash in the
 netloc (`urlsplit` reads it as a host character, a browser as `/`, so the page would
-load from a host the rule never saw), and no whitespace or Unicode `C*` character
-(control, format, surrogate, private use, unassigned) anywhere in it. Anything else is
+load from a host the rule never saw), no `%` there either (a browser decodes it), no port
+that is not a valid number, no host that does not encode as IDNA, no non-ASCII host, path
+or query, and no whitespace or Unicode `C*` character (control, format, surrogate, private
+use, unassigned) anywhere in it. `src/artwork_url_rule.py` holds the rule. Anything else is
 treated like a candidate with no art at all: the album is still the right one, so its
 release year is kept and only the URL is dropped.
 
@@ -300,30 +302,36 @@ drips until the client hangs up, so neither verdict depends on how promptly a lo
 machine schedules the client; two tests stall the client on purpose to prove it.
 
 The real fetch also follows a redirect only to https. urllib's stock opener follows one
-onto plain `http:` or `ftp:`, and the reply read there would be parsed as the store's
-own, so `_real_fetch` opens through `src/artwork_redirect.py`'s handler, which refuses
-any other hop with a `ValueError`: one more failed fetch, so no cover. It copies
+onto plain `http:` or `ftp:`, and its default `http_error_302` drains redirect response
+bodies via an unbounded `fp.read()`, so `_real_fetch` opens through
+`src/artwork_redirect.py`'s handler, which overrides `http_error_302` (and `301`, `303`,
+`307`, and `308`) to close redirect responses without reading them and refuses
+any non-https hop with a `ValueError`: one more failed fetch, so no cover. It copies
 the https half of the rule the shared `bounded_fetch` library holds for the feed
 adapters, kept here because this module depends on nothing outside its own folder (*Why
 this is its own folder*). It also refuses a backslash anywhere in the netloc, as that
 library does, since `urlsplit` reads one as a host character and a browser reads it as
-`/`. It leaves out three of that library's refusals. It does not refuse userinfo or an
+`/`. It leaves out four of that library's refusals. It does not refuse userinfo or an
 unreadable port, since this fetch sends no header worth guarding.
-Nor does it refuse any raw whitespace or Unicode `C*` character in the URL: that one is
-a deliberate known difference, left out on purpose and pinned case by case by
-`tests/test_fetch_parity.py`, rather than a hop this copy guards.
+Nor does it refuse any raw whitespace or Unicode `C*` character in the URL, or a host or
+text that cannot be sent as written (a `%` in the host, a host that does not encode as
+IDNA, a non-ASCII host, path or query): those two are deliberate known differences, left
+out on purpose and pinned case by case by `tests/test_fetch_parity.py`, rather than hops
+this copy guards.
 `tests/test_artwork_redirect.py` proves it through the real opener, with urllib's https
 and http handlers scripted so nothing reaches a socket.
 
-Three copies, this redirect handler, `_read_body`, and `_is_recordable_url`, are held
+Three copies, this redirect handler, `_read_body`, and `is_recordable_url`, are held
 to the shared library by `tests/test_fetch_parity.py`, which runs each beside its
 `bounded_fetch` original on the same cases and fails when they disagree. The recording
 rule must match `https_url_or_none` on every case, the redirect cases included. The
 readers must agree on every case, a chunk landing exactly at the deadline included
 (kept, by both: only one landing after it is refused); only the deadline's value
-differs, and the test passes both the same one. The handlers must agree on every follow and refuse case the test lists. On the three known
-differences above (userinfo, an unreadable port, and any raw whitespace or Unicode `C*`
-character), the copy follows and the library refuses, and each is asserted so a change
+differs, and the test passes both the same one. The handlers must agree on every follow
+and refuse case the test lists. On the four known differences above (userinfo, an
+unreadable port, any raw whitespace or Unicode `C*` character, and a host or text that
+cannot be sent as written), the copy follows and the library refuses, and each is
+asserted so a change
 on either side shows up. The test puts `bounded_fetch` on its path from the one place
 this repository vendors it, directly under the root.
 

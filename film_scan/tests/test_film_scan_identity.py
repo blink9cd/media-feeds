@@ -115,6 +115,13 @@ class UsernameResolutionTest(unittest.TestCase):
         env_patcher.start()
         os.environ.pop(_ENV_NAME, None)
         self.addCleanup(env_patcher.stop)
+        cfg_patcher = patch.object(
+            feed_read,
+            "default_config_path",
+            return_value=Path(self._tmp.name) / "no_config.toml",
+        )
+        cfg_patcher.start()
+        self.addCleanup(cfg_patcher.stop)
 
     def test_the_env_name_is_the_one_the_live_suite_reads(self) -> None:
         self.assertEqual(film_scan.USERNAME_ENV, _ENV_NAME)

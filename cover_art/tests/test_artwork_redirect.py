@@ -16,6 +16,7 @@ import io
 import json
 import sys
 import unittest
+import urllib.error
 import urllib.parse
 import urllib.request
 import urllib.response
@@ -30,7 +31,10 @@ sys.path[:0] = [
 ]
 
 import cover_art  # noqa: E402 - import follows the sys.path bootstrap above
-from artwork_redirect import HttpsOnlyRedirect  # noqa: E402 - the same bootstrap
+from artwork_redirect import (  # noqa: E402 - the same bootstrap
+    _DEFAULT_TIMEOUT_SECONDS,
+    HttpsOnlyRedirect,
+)
 from _offline_guard import setUpModule, tearDownModule  # noqa: E402, F401 - the bootstrap above; unittest calls the hooks by name
 
 _REF = cover_art.AlbumRef(
@@ -135,6 +139,124 @@ class DowngradedRedirectTest(unittest.TestCase):
                 )
             self.assertNotIn("secret", str(caught.exception))
             self.assertTrue(fp.closed)
+
+    def test_redirect_codes_never_call_unbounded_fp_read_on_refusal(self) -> None:
+        class _NoUnboundedRead(io.BytesIO):
+            def read(self, size: int | None = -1) -> bytes:
+                raise AssertionError("must not call unbounded fp.read()")
+
+        opener = urllib.request.build_opener(HttpsOnlyRedirect())
+        for code in (301, 302, 303, 307, 308):
+            for location in (
+                "http://itunes.apple.com/secret",
+                "ftp://itunes.apple.com/secret",
+                "file:///etc/hosts",
+                "https://[::1/secret",
+            ):
+                with self.subTest(code=code, location=location):
+                    request = urllib.request.Request("https://itunes.apple.com/search")
+                    headers = http.client.HTTPMessage()
+                    headers["Location"] = location
+                    body = _NoUnboundedRead(b"redirect body")
+                    with self.assertRaises(ValueError) as caught:
+                        opener.error("http", request, body, code, "Found", headers)
+                    self.assertTrue(body.closed)
+                    self.assertNotIn("secret", str(caught.exception))
+                    self.assertNotIn("etc/hosts", str(caught.exception))
+
+    def test_redirect_closes_body_without_reading_before_following_https_hop(
+        self,
+    ) -> None:
+        class _NoUnboundedRead(io.BytesIO):
+            def read(self, size: int | None = -1) -> bytes:
+                raise AssertionError("must not call unbounded fp.read()")
+
+        opened: list[tuple[urllib.request.Request, float | None]] = []
+
+        class _FakeParent:
+            def open(
+                self, req: urllib.request.Request, timeout: float | None = None
+            ) -> io.BytesIO:
+                opened.append((req, timeout))
+                return io.BytesIO(b"ok")
+
+        for code in (301, 302, 303, 307, 308):
+            with self.subTest(code=code):
+                handler = HttpsOnlyRedirect()
+                handler.parent = _FakeParent()  # type: ignore[assignment]
+                request = urllib.request.Request("https://itunes.apple.com/search")
+                headers = http.client.HTTPMessage()
+                headers["Location"] = "/next"
+                body = _NoUnboundedRead(b"x" * 1024)
+                method = getattr(handler, f"http_error_{code}")
+                response = method(request, body, code, "Found", headers)
+                self.assertIsNotNone(response)
+                self.assertTrue(body.closed)
+                self.assertEqual(
+                    opened[-1][0].full_url, "https://itunes.apple.com/next"
+                )
+                self.assertEqual(opened[-1][1], _DEFAULT_TIMEOUT_SECONDS)
+
+        handler = HttpsOnlyRedirect()
+        handler.parent = _FakeParent()  # type: ignore[assignment]
+        explicit_request = urllib.request.Request("https://itunes.apple.com/search")
+        explicit_request.timeout = 2.5  # type: ignore[attr-defined]
+        explicit_headers = http.client.HTTPMessage()
+        explicit_headers["Location"] = "/next"
+        explicit_body = _NoUnboundedRead(b"x" * 16)
+        response = handler.http_error_302(
+            explicit_request, explicit_body, 302, "Found", explicit_headers
+        )
+        self.assertIsNotNone(response)
+        self.assertTrue(explicit_body.closed)
+        self.assertEqual(opened[-1][0].full_url, "https://itunes.apple.com/next")
+        self.assertEqual(opened[-1][1], 2.5)
+
+    def test_http_error_302_handles_missing_location_uri_declined_and_loops(
+        self,
+    ) -> None:
+        opened: list[urllib.request.Request] = []
+
+        class _FakeParent:
+            def open(
+                self, req: urllib.request.Request, timeout: float | None = None
+            ) -> io.BytesIO:
+                opened.append(req)
+                return io.BytesIO(b"ok")
+
+        handler = HttpsOnlyRedirect()
+        handler.parent = _FakeParent()  # type: ignore[assignment]
+        request = urllib.request.Request("https://itunes.apple.com/search")
+        self.assertIsNone(
+            handler.http_error_302(
+                request, io.BytesIO(), 302, "Found", http.client.HTTPMessage()
+            )
+        )
+        uri_headers = http.client.HTTPMessage()
+        uri_headers["URI"] = "/via-uri"
+        self.assertIsNotNone(
+            handler.http_error_302(request, io.BytesIO(), 302, "Found", uri_headers)
+        )
+        self.assertEqual(opened[-1].full_url, "https://itunes.apple.com/via-uri")
+
+        loop_req = urllib.request.Request("https://itunes.apple.com/search")
+        loop_req.redirect_dict = {  # type: ignore[attr-defined]
+            "https://itunes.apple.com/via-uri": handler.max_repeats
+        }
+        with self.assertRaises(urllib.error.HTTPError) as caught:
+            handler.http_error_302(
+                loop_req, io.BytesIO(b"loop"), 302, "Found", uri_headers
+            )
+        caught.exception.close()
+
+        original = handler.redirect_request
+        try:
+            handler.redirect_request = lambda *_a, **_kw: None  # type: ignore[method-assign]
+            self.assertIsNone(
+                handler.http_error_302(request, io.BytesIO(), 302, "Found", uri_headers)
+            )
+        finally:
+            handler.redirect_request = original  # type: ignore[method-assign]
 
 
 if __name__ == "__main__":

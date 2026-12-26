@@ -104,6 +104,13 @@ class HttpsUrlProperties(unittest.TestCase):
         # A browser reads `\` as `/` in an https URL, so a backslash in the netloc
         # would send a page's link to a host this parse never saw.
         self.assertNotIn("\\", parts.netloc, url)
+        self.assertNotIn("%", parts.netloc, url)
+        self.assertTrue(parts.netloc.isascii(), url)
+        self.assertTrue(parts.path.isascii(), url)
+        self.assertTrue(parts.query.isascii(), url)
+        _ = parts.port
+        assert parts.hostname is not None
+        parts.hostname.encode("idna")
 
 
 if __name__ == "__main__":

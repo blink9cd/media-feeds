@@ -31,29 +31,18 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import IO, NoReturn, Protocol
 
-#: Sized for a whole feed body (a real RSS shelf measured ~187 KB at
-#: per_page=50). It bounds each blocking socket operation (the connect, and every
-#: read of the body) because that is the only place a bound can interrupt a call
-#: already in flight; the two constants below bound what a sequence of such calls may
-#: add up to. A default for callers, not a rule: `fetch_url` takes its timeout from
-#: the caller.
+#: Per-call socket timeout (connect + each read) so a bound can interrupt in-flight I/O.
+#: Default for callers, not a rule: `fetch_url` takes its timeout from the caller.
 DEFAULT_TIMEOUT_SECONDS = 15.0
 
-#: The most a response body may grow to before the read is abandoned. Generous
-#: against the largest real feed measured (the ~187 KB body above, more than twenty
-#: times over): a body past this is not a feed or an API answer, and a server that
-#: never stops sending has to be cut off somewhere short of memory.
+#: Max response body size (~20x a ~187 KB RSS shelf) to cut off unbounded servers.
 BODY_LIMIT_BYTES = 4 * 1024 * 1024
 
-#: How long the whole body may take to arrive, checked between chunks. The socket
-#: timeout alone cannot end a server that sends one byte every few seconds: each
-#: byte restarts it, and a fetch stays open for as long as the server cares to drip.
-#: Four socket timeouts: a full-size body still arrives over a slow link (a little
-#: under 70 KB/s), while a drip-feed is cut off within the minute.
+#: Total body deadline checked between chunks to stop byte-at-a-time drip feeds
+#: (4 socket timeouts: still allows <70 KB/s links while bounding slow drips).
 BODY_DEADLINE_SECONDS = 60.0
 
-#: `read1` returns at most this much per underlying socket read, so the cap and the
-#: deadline are re-checked at least this often.
+#: Max bytes per `read1` call so size and deadline checks run at least this often.
 _READ_CHUNK_BYTES = 64 * 1024
 
 #: Unicode general categories starting with this letter are the control, format,
@@ -87,68 +76,58 @@ def https_url_or_none(url: str) -> str | None:
     in its own terms), and `build_request` applies it again at the sink, so none can
     reach the opener by any route.
 
-    Admitted: an https URL with a non-empty host, no userinfo, no backslash in its
-    netloc, and no whitespace or Unicode `C*` character (control, format, surrogate,
-    private use, unassigned). Refused: every other scheme, a scheme-relative
-    `//host/x`, an empty host, a `user:password@` prefix, a `\` anywhere in the
-    netloc, and a string `urlsplit` itself refuses (an unclosed IPv6 bracket), which
-    comes back as "no URL" rather than as a `ValueError` out of a parser. The
-    backslash is refused because `urlsplit` reads it as a host character while a
-    browser reads it as `/`: `https://evil.example\.wikipedia.org/x` has a hostname
-    ending in `.wikipedia.org` here and goes to `evil.example` in a page. There is
-    deliberately NO allowlist of hosts: the rule is about what a page can safely be
-    handed and what this module may open, not about which CDN a vendor is using this
-    year.
+    Admitted: an https URL with a non-empty ASCII host (that encodes cleanly as
+    IDNA), valid optional port, ASCII path and query, no userinfo, no backslash or
+    ``%`` in its netloc, and no whitespace or Unicode `C*` character (control,
+    format, surrogate, private use, unassigned). Refused: every other scheme, a
+    scheme-relative `//host/x`, an empty host, a `user:password@` prefix, `\` or `%`
+    anywhere in the netloc, an invalid port, non-ASCII host/path/query, an invalid
+    IDNA host, and a string `urlsplit` itself refuses.
 
-    The character scan runs on the RAW string and comes BEFORE the parse, because
-    parsing is not filtering: `urlsplit` silently strips tab, carriage return and
-    line feed, so a URL smuggling a header break parses clean, and it never looks at
-    a NUL, an escape or a zero-width mark at all. It scans the characters that are
-    actually there, so a percent-ESCAPED space or control character is ordinary URL
-    text and survives. The rule was brought into line with media_feeds' cover-art URL
-    check while this code still lived in feed_read, whose earlier, weaker check let
-    all of the above through.
-
-    urllib's opener speaks `file:`, `ftp:` and `data:` as readily as https, and none of
-    those passes here, so none is ever opened. An https request to an internal
-    address fails at the TLS handshake, on certificate verification, before any
-    request line is sent: no public authority issues a certificate for a private
-    address. That holds for the FIRST hop only: redirects are followed, and where
-    they go is the server's to say (an accepted risk), so it
-    is not a guarantee that nothing internal is ever reached.
-
-    Accepted verbatim, uppercase scheme included: urllib lowercases the scheme
-    itself when it picks a handler.
+    The character scan runs on the RAW string before parsing because `urlsplit`
+    silently strips tab, CR, and LF.
     """
-    if any(
-        char.isspace() or unicodedata.category(char).startswith(_UNSAFE_CATEGORY_PREFIX)
-        for char in url
-    ):
+    if _has_unsafe_chars(url):
         return None
     try:
         parts = urllib.parse.urlsplit(url)
     except ValueError:
         return None
-    if (
+    if not (
         parts.scheme == "https"
         and parts.hostname
         and parts.username is None
         and parts.password is None
-        # Where a browser and urlsplit disagree on the host (see the docstring).
+        # `\` causes browser/urlsplit host divergence; `%` is unquoted by urllib.
         and "\\" not in parts.netloc
+        and "%" not in parts.netloc
+        and parts.netloc.isascii()
+        and parts.path.isascii()
+        and parts.query.isascii()
     ):
-        return url
-    return None
+        return None
+    try:
+        _ = parts.port
+        parts.hostname.encode("idna")
+    except (ValueError, UnicodeError):
+        return None
+    return url
+
+
+def _has_unsafe_chars(text: str) -> bool:
+    """True when *text* contains whitespace or any Unicode ``C*`` character."""
+    return any(
+        char.isspace() or unicodedata.category(char).startswith(_UNSAFE_CATEGORY_PREFIX)
+        for char in text
+    )
 
 
 def _is_printable_ascii(text: str) -> bool:
-    """True when every character of `text` is ASCII from the space to the tilde.
+    """True when every character of `text` is printable ASCII (space through tilde).
 
-    That excludes CR, LF and NUL, which would end a header early and start another
-    of the sender's choosing (a header injection) or truncate it in whatever reads it
-    next; tab, DEL and the other controls; and every non-ASCII character, which
-    `http.client` would try to encode as latin-1 (raising, for anything outside it,
-    a `UnicodeEncodeError` whose args and repr carry the whole value).
+    Excludes CR, LF, NUL, and controls (preventing header injection/truncation) and
+    non-ASCII characters that `http.client` would fail to latin-1 encode while echoing
+    the value in `UnicodeEncodeError`.
     """
     return text.isascii() and text.isprintable()
 
@@ -158,29 +137,11 @@ def build_request(
 ) -> urllib.request.Request:
     """A GET or HEAD request for `url`, carrying exactly the caller's `headers`.
 
-    `method` is `"GET"` unless the caller asks for `"HEAD"`.
-
-    Raises `ValueError` for any other method, so no caller can send a body-bearing or
-    state-changing request through this module.
-
-    Raises `ValueError` unless `https_url_or_none` accepts `url`. This is the one
-    place a request is built for `fetch_url`, so no caller can send anything but
-    https, whatever it was handed; the message names the rule, never the URL, so no
-    refusal can echo a URL that carries an identity.
-
-    Raises `ValueError` too when a header name or value is not printable ASCII
-    (`_is_printable_ascii` gives the reasons). That message names neither the header
-    nor its value, because a value may be a credential.
-
-    The headers are attached as UNREDIRECTED headers, which urllib's redirect
-    handler never copies to the next hop. Its stock handler copies every ordinary
-    header to whichever host and scheme the server names, so a credential would
-    follow a redirect anywhere; `build_opener`'s handler re-attaches them only within
+    Raises `ValueError` for any method other than GET/HEAD, any URL rejected by
+    `https_url_or_none`, or any header name/value that is not printable ASCII.
+    Refusal messages never echo the URL, header name, or header value. Headers are
+    attached as unredirected headers so `build_opener` re-attaches them only within
     the same origin.
-
-    Kept apart from `fetch_url`'s `opener.open` (a network seam excluded from coverage)
-    so the headers and the refusals are all unit-testable: a dropped header fails a
-    test instead of showing up as a live refusal from the server.
     """
     if method not in _METHODS:
         raise ValueError("refusing a request method other than GET or HEAD")
@@ -198,30 +159,87 @@ def build_request(
 
 
 def _origin(url: str) -> tuple[str, str, int | None]:
-    """`url`'s scheme, lowercased host and explicit port: what a redirect must keep.
+    """`url`'s scheme, lowercased host, and explicit port: what a redirect must keep."""
+    try:
+        parts = urllib.parse.urlsplit(url)
+        port = parts.port
+    except ValueError:
+        raise ValueError(_REDIRECT_REFUSAL) from None
+    return parts.scheme.lower(), (parts.hostname or "").lower(), port
 
-    Raises `urlsplit`'s own `ValueError` for a port it cannot read, whose message may
-    quote the port text; the redirect handler turns that into its own refusal.
-    """
-    parts = urllib.parse.urlsplit(url)
-    return parts.scheme.lower(), (parts.hostname or "").lower(), parts.port
+
+def _extract_location(headers: http.client.HTTPMessage) -> str | None:
+    """Return the first ``Location`` or ``URI`` redirect header, or ``None``."""
+    if "location" in headers:
+        return headers["location"]
+    if "uri" in headers:
+        return headers["uri"]
+    return None
+
+
+def _resolve_redirect_target(base_url: str, raw_location: str) -> str | None:
+    """Resolve *raw_location* against *base_url* and validate as an https URL."""
+    if _has_unsafe_chars(raw_location):
+        return None
+    try:
+        joined = urllib.parse.urljoin(base_url, raw_location)
+    except ValueError:
+        return None
+    return https_url_or_none(joined)
 
 
 class _HttpsOnlyRedirectHandler(urllib.request.HTTPRedirectHandler):
     """Follow a redirect only to https, carrying the caller's headers only in-origin.
 
-    The https rule at `build_request` sees the first hop alone; every later hop is
-    decided here, so a server cannot redirect a fetch onto plain http, `file:` or
-    `ftp:`. The caller's headers ride the next hop only when its scheme, host and
-    port are the redirecting request's: a path moved on the same server (a trailing
-    slash) still gets the User-Agent it may require, while a credential or a
-    contact address never reaches a host the caller did not name.
+    Overrides ``http_error_302`` (and aliases 301/303/307/308) to validate
+    ``Location`` before urllib parses it and to close ``fp`` without an unbounded
+    ``fp.read()``.
     """
 
-    def __init__(self, headers: Mapping[str, str]) -> None:
+    def __init__(
+        self,
+        headers: Mapping[str, str],
+        *,
+        redirect_validator: Callable[[str], bool] | None = None,
+    ) -> None:
         """Hold the caller's headers, to re-attach on a same-origin hop."""
         super().__init__()
         self._headers = dict(headers)
+        self._redirect_validator = redirect_validator
+
+    def http_error_302(
+        self,
+        req: urllib.request.Request,
+        fp: IO[bytes],
+        code: int,
+        msg: str,
+        headers: http.client.HTTPMessage,
+    ) -> IO[bytes] | None:
+        """Validate Location up front, enforce loop limits, and close *fp* boundedly."""
+        raw_location = _extract_location(headers)
+        if raw_location is None:
+            return None
+        newurl = _resolve_redirect_target(req.full_url, raw_location)
+        if newurl is None:
+            _refuse_redirect(fp)
+        hop = self.redirect_request(req, fp, code, msg, headers, newurl)
+        if hop is None:
+            return None
+        visited: dict[str, int] = getattr(req, "redirect_dict", {})
+        if (
+            visited.get(newurl, 0) >= self.max_repeats
+            or len(visited) >= self.max_redirections
+        ):
+            raise urllib.error.HTTPError(
+                req.full_url, code, self.inf_msg + msg, headers, fp
+            )
+        visited[newurl] = visited.get(newurl, 0) + 1
+        hop.redirect_dict = visited  # type: ignore[attr-defined]
+        fp.close()
+        timeout = getattr(req, "timeout", DEFAULT_TIMEOUT_SECONDS)
+        return self.parent.open(hop, timeout=timeout)  # type: ignore[no-any-return]
+
+    http_error_301 = http_error_303 = http_error_307 = http_error_308 = http_error_302
 
     def redirect_request(
         self,
@@ -232,20 +250,14 @@ class _HttpsOnlyRedirectHandler(urllib.request.HTTPRedirectHandler):
         headers: http.client.HTTPMessage,
         newurl: str,
     ) -> urllib.request.Request | None:
-        """The next hop for `newurl`; `ValueError` when it is not an https URL.
-
-        Also `ValueError` for an https target whose port cannot be read. The message
-        names the rule, never the URL, as `build_request`'s does. Only targets
-        urllib's own `http_error_302` lets through arrive here: it refuses a scheme
-        other than http, https or ftp (`file:`, `data:`) itself, earlier, with an
-        `HTTPError` that quotes the target.
-        """
+        """The next hop for `newurl`; `ValueError` when it is not a valid https URL."""
         if https_url_or_none(newurl) is None:
             _refuse_redirect(fp)
-        try:
-            target = _origin(newurl)
-        except ValueError:
-            _refuse_redirect(fp)
+        if self._redirect_validator is not None and not self._redirect_validator(
+            newurl
+        ):
+            _refuse_redirect(fp, "redirect target disallowed")
+        target = _origin(newurl)
         hop = super().redirect_request(req, fp, code, msg, headers, newurl)
         if hop is not None and target == _origin(req.full_url):
             for name, value in self._headers.items():
@@ -253,19 +265,39 @@ class _HttpsOnlyRedirectHandler(urllib.request.HTTPRedirectHandler):
         return hop
 
 
-def _refuse_redirect(fp: IO[bytes]) -> NoReturn:
+def _refuse_redirect(fp: IO[bytes], reason: str = _REDIRECT_REFUSAL) -> NoReturn:
     """Close the redirect's own response, which is never read, and refuse the hop."""
     fp.close()
     # from None: the suppressed context may be urlsplit's error, quoting the port.
-    raise ValueError(_REDIRECT_REFUSAL) from None
+    raise ValueError(reason) from None
 
 
-def build_opener(headers: Mapping[str, str]) -> urllib.request.OpenerDirector:
-    """The default urllib opener, with the https-only redirect handler in its place.
+def _https_opener(
+    redirect_handler: urllib.request.HTTPRedirectHandler,
+) -> urllib.request.OpenerDirector:
+    """An OpenerDirector keeping ProxyHandler/HTTPSHandler and dropping File/FTP/Data."""
+    opener = urllib.request.OpenerDirector()
+    for handler in (
+        urllib.request.ProxyHandler(),
+        urllib.request.UnknownHandler(),
+        urllib.request.HTTPDefaultErrorHandler(),
+        redirect_handler,
+        urllib.request.HTTPSHandler(),
+        urllib.request.HTTPErrorProcessor(),
+    ):
+        opener.add_handler(handler)
+    return opener
 
-    `headers` are the caller's, for the handler to re-attach on a same-origin hop.
-    """
-    return urllib.request.build_opener(_HttpsOnlyRedirectHandler(headers))
+
+def build_opener(
+    headers: Mapping[str, str],
+    *,
+    redirect_validator: Callable[[str], bool] | None = None,
+) -> urllib.request.OpenerDirector:
+    """An HTTPS opener with the https-only redirect handler and no File/FTP/Data."""
+    return _https_opener(
+        _HttpsOnlyRedirectHandler(headers, redirect_validator=redirect_validator)
+    )
 
 
 class ChunkReader(Protocol):
@@ -288,18 +320,10 @@ def read_body(
 ) -> bytes:
     """The whole body of `response`, bounded in size and in time.
 
-    Read with `read1`, never `read(n)`: `read(n)` blocks until `n` bytes have arrived
-    or the body ends, so a byte-at-a-time server would hold it as long as it holds a
-    bare `read()`. `read1(n)` returns whatever ONE underlying read produced, which is
-    what lets the deadline be checked between chunks at all. The per-call socket
-    timeout still bounds each of those reads, so a fetch waits at most `deadline`
-    plus one socket timeout.
-
-    Raises `ValueError` past `limit` (the body is not what was asked for) and
-    `TimeoutError` once the body is still arriving `deadline` seconds after the read
-    began: an `OSError`, like the socket timeout it backs up, so a caller's except
-    clause around a fetch catches both. `clock` is injectable so the deadline is
-    proven by readings rather than by waiting it out.
+    Uses `read1` rather than `read(n)` so the deadline is checked between underlying
+    reads instead of blocking on a drip-feed server. Raises `ValueError` past `limit`
+    and `TimeoutError` past `deadline` (`OSError`, matching socket timeouts). `clock`
+    is injectable for deterministic deadline tests.
     """
     started = clock()
     chunks: list[bytes] = []
@@ -314,24 +338,26 @@ def read_body(
     return b"".join(chunks)
 
 
-def fetch_url(url: str, timeout: float, headers: Mapping[str, str]) -> bytes:
+def fetch_url(
+    url: str,
+    timeout: float,
+    headers: Mapping[str, str],
+    *,
+    redirect_validator: Callable[[str], bool] | None = None,
+) -> bytes:
     """Fetch `url` with `headers`, each socket operation bounded by `timeout`.
 
-    `read_body` bounds the body, in size and in time.
-
-    An HTTP error status raises `urllib.error.HTTPError` unchanged, so a caller can
-    read its status code; a refused URL or header raises `build_request`'s
-    `ValueError` before any connection is opened. A redirect to http or ftp, or to
-    an https URL the rule refuses, raises `ValueError` before it is followed; one to
-    a scheme urllib itself will not follow (`file:`, `data:`) raises urllib's own
-    `HTTPError` first, whose message quotes the target URL.
+    `read_body` bounds the body in size and time. HTTP errors raise
+    `urllib.error.HTTPError` unchanged; refused URLs, headers, and redirects raise
+    `ValueError` without quoting the target URL or header value. When
+    `redirect_validator` is provided, each resolved HTTPS redirect target must
+    return `True` before the redirected connection is opened.
     """
-    # Not covered: the real network seam. Every unit test injects a fake in place of
-    # this function, so it runs only in a caller's live end-to-end test.
-    # `build_request`, which builds the request, and `read_body`, which consumes the
-    # response, ARE unit-tested; only opening the connection is excluded.
+    # Not covered: real network seam; build_request and read_body are unit-tested.
     request = build_request(url, headers)  # pragma: no cover
-    opener = build_opener(headers)  # pragma: no cover
+    opener = build_opener(
+        headers, redirect_validator=redirect_validator
+    )  # pragma: no cover
     with opener.open(request, timeout=timeout) as response:  # pragma: no cover
         return read_body(response)  # pragma: no cover
 
@@ -365,17 +391,11 @@ HeadOpen = Callable[[], HeadResponse]
 
 
 class _NoFollowRedirectHandler(urllib.request.HTTPRedirectHandler):
-    """Follow no redirect at all: the 3xx itself is the answer the caller wants.
+    """Follow no redirect: return None so the default handler raises the 3xx `HTTPError`.
 
-    Each redirect status method returns None, so the opener falls through to its
-    default error handler, which raises the 3xx as an `HTTPError` carrying the
-    response's headers, `Location` included, and no second request is sent anywhere.
-    The status methods are overridden, not just `redirect_request`: the stock
-    `http_error_302` parses and joins the `Location` header BEFORE it asks
-    `redirect_request`, so a malformed header would raise a `ValueError` quoting it,
-    and a target scheme urllib will not follow an `HTTPError` quoting it. Here the
-    header is never read. `redirect_request` declines too, for any caller that
-    reaches it directly.
+    Overrides the 30x status methods (not just `redirect_request`) because stock
+    `http_error_302` parses `Location` before calling `redirect_request`, which could
+    raise an error quoting the header. `redirect_request` declines too if called directly.
     """
 
     def http_error_302(
@@ -407,27 +427,20 @@ class _NoFollowRedirectHandler(urllib.request.HTTPRedirectHandler):
 
 
 def build_no_follow_opener() -> urllib.request.OpenerDirector:
-    """The default urllib opener, with a redirect handler that follows nothing.
+    """An HTTPS opener with no File/FTP/Data handlers and a no-follow redirect handler.
 
-    urllib's default opener has no cookie handler, so nothing a server sets is kept
-    or sent back; only the redirect handler is replaced.
+    No cookie handler is installed, so nothing a server sets is kept or sent back.
     """
-    return urllib.request.build_opener(_NoFollowRedirectHandler())
+    return _https_opener(_NoFollowRedirectHandler())
 
 
 def answer_head(open_response: HeadOpen) -> HeadAnswer:
-    """What `open_response()` was answered with, as a `HeadAnswer`.
+    """Translate `open_response()` into a `HeadAnswer`.
 
-    A 2xx response is its status, with no location. A 3xx, which the no-follow
-    opener raises as `HTTPError`, is its status and its `Location` header as sent,
-    or None when it has none. Any other `HTTPError` (a 4xx or 5xx) is raised
-    unchanged, so a caller reads its status and headers (a 429's `Retry-After`)
-    exactly as it would from `fetch_url`; every other failure passes through.
-
-    Every response and every error is closed before this returns or raises: a HEAD
-    answer has no body to read, and its headers stay readable after the close.
-    Kept apart from `head_url`'s `opener.open`, the network seam, so this translation
-    is unit-tested with fakes in its place.
+    2xx yields `(status, None)`; 3xx (raised as `HTTPError` by the no-follow opener)
+    yields `(status, Location)` without following; 4xx/5xx `HTTPError` and other errors
+    re-raise unchanged. Closes every response/error before returning or raising. Kept
+    apart from `head_url`'s network seam so it is unit-tested with fakes.
     """
     try:
         response = open_response()
@@ -449,10 +462,7 @@ def head_url(url: str, timeout: float, headers: Mapping[str, str]) -> HeadAnswer
     5xx raises `urllib.error.HTTPError`, and a refused URL or header raises
     `build_request`'s `ValueError` before any connection is opened. No body is read.
     """
-    # Not covered: the real network seam, as in `fetch_url`. A caller's unit tests
-    # inject a fake in place of this function, so it runs only in a caller's live
-    # end-to-end test. `build_request`, the opener and `answer_head` ARE unit-tested;
-    # only opening the connection is excluded.
+    # Not covered: real network seam; build_request, opener, and answer_head are unit-tested.
     request = build_request(url, headers, method="HEAD")  # pragma: no cover
     opener = build_no_follow_opener()  # pragma: no cover
     return answer_head(

@@ -18,10 +18,8 @@ from pathlib import Path
 _TOOL_ROOT = Path(__file__).resolve().parent.parent
 sys.path[:0] = [str(_TOOL_ROOT), str(Path(__file__).resolve().parent)]
 
-from cover_art import (  # noqa: E402 - import follows the sys.path bootstrap above
-    _is_recordable_url,
-    artwork_url,
-)
+from cover_art import artwork_url  # noqa: E402 - import follows the sys.path bootstrap above
+from artwork_url_rule import is_recordable_url  # noqa: E402 - on sys.path once cover_art is imported
 from cover_art import AlbumRef  # noqa: E402 - import follows the sys.path bootstrap above
 from _offline_guard import setUpModule, tearDownModule  # noqa: E402, F401 - the bootstrap above; unittest calls the hooks by name
 
@@ -60,6 +58,13 @@ _HOSTILE_URLS = {
     # urlsplit's host ends in `.wikipedia.org`; a browser reads `\` as `/` and goes
     # to `evil.example`, a host the rule never saw.
     "backslash in the host": "https://evil.example\\.wikipedia.org/x",
+    "percent in the host": "https://evil.example%5C.wikipedia.org/x",
+    "port that is no number": "https://example.com:port/a/100x100bb.jpg",
+    "port out of range": "https://example.com:99999/a/100x100bb.jpg",
+    "non-ascii host": "https://b\u00fccher.example/a/100x100bb.jpg",
+    "non-ascii path": "https://example.com/\u00fc/100x100bb.jpg",
+    "non-ascii query": "https://example.com/a/100x100bb.jpg?q=\u00fc",
+    "empty host label": "https://a..b.example/a/100x100bb.jpg",
 }
 
 
@@ -89,23 +94,23 @@ class IsRecordableUrlTest(unittest.TestCase):
     """The predicate on its own: what it admits and every class it refuses."""
 
     def test_an_https_url_with_a_host_is_recordable(self) -> None:
-        self.assertTrue(_is_recordable_url(_GOOD_THUMB))
-        self.assertTrue(_is_recordable_url(_GOOD_UPSIZED))
+        self.assertTrue(is_recordable_url(_GOOD_THUMB))
+        self.assertTrue(is_recordable_url(_GOOD_UPSIZED))
 
     def test_the_scheme_and_host_are_read_case_insensitively(self) -> None:
         # A URL is the same URL however its scheme and host are capitalized, and the
         # parser folds both, so refusing this would refuse a valid cover.
-        self.assertTrue(_is_recordable_url("HTTPS://Example.COM/a/100x100bb.jpg"))
+        self.assertTrue(is_recordable_url("HTTPS://Example.COM/a/100x100bb.jpg"))
 
     def test_a_port_and_a_query_do_not_disqualify_a_url(self) -> None:
         self.assertTrue(
-            _is_recordable_url("https://example.com:8443/a/100x100bb.jpg?v=2")
+            is_recordable_url("https://example.com:8443/a/100x100bb.jpg?v=2")
         )
 
     def test_every_hostile_class_is_refused(self) -> None:
         for reason, url in _HOSTILE_URLS.items():
             with self.subTest(reason=reason):
-                self.assertFalse(_is_recordable_url(url))
+                self.assertFalse(is_recordable_url(url))
 
 
 class ArtworkUrlRecordsOnlyRecordableUrlsTest(unittest.TestCase):

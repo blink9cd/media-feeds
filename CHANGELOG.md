@@ -2,6 +2,17 @@
 
 Notable changes to this project, newest first.
 
+## 0.5.0 - 2026-12-26
+
+### Added
+
+- `media_feeds_setup`: `init` and `doctor` modes with shared configuration support.
+
+### Changed
+
+- Hardened `cover_art` URL validation and redirect body limits, transitive toolbox path
+  validation, `book_scan` source error attribution, and cross-platform portability.
+
 ## 0.4.0 - 2026-12-17
 
 ### Changed

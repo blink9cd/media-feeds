@@ -180,19 +180,18 @@ def _write_records(records: list[AlbumRecord], target: str) -> int:
     return _EXIT_OK
 
 
-def _toolbox_for(args: argparse.Namespace, run: Runner | None) -> Toolbox | None:
-    """The opened toolbox for a Music.app source, or None for `--source folder`.
-
-    Raises `ToolboxNotFoundError` when a Music.app source finds none, or finds one
-    predating a `--favorite-min-stars` the run sets. The folder
-    source never looks, so a run that does not ask for Music.app needs no toolbox.
-    """
+def _toolbox_for(
+    args: argparse.Namespace, run: Runner | None, config_toolbox: str | None = None
+) -> Toolbox | None:
+    """The opened toolbox for a Music.app source, or None for `--source folder`."""
     if args.source == FOLDER:
         return None
-    # The threshold the facts query will carry: none when --no-favorites skips it.
     min_stars = None if args.no_favorites else args.favorite_min_stars
+    explicit_toolbox = args.toolbox
+    if explicit_toolbox is None and not os.environ.get("APPLE_MUSIC_TOOLBOX"):
+        explicit_toolbox = config_toolbox
     return open_toolbox(
-        args.toolbox,
+        explicit_toolbox,
         environ=os.environ,
         start=Path(__file__),
         run=run,
@@ -305,6 +304,16 @@ def _add_source_options(parser: argparse.ArgumentParser) -> None:
         default=1,
         help="How many most-recently-added albums to record.",
     )
+    parser.add_argument(
+        "--config",
+        type=Path,
+        default=None,
+        help=(
+            "Shared media-feeds TOML config file. Falls back to "
+            "~/.config/media_feeds/config.toml when present; CLI options and "
+            "environment variables take precedence."
+        ),
+    )
 
 
 def _add_output_options(parser: argparse.ArgumentParser) -> None:
@@ -401,12 +410,26 @@ def main(
     # it is read in a terminal, and a locale-derived encoding would fail on any
     # non-ASCII artist or album name.
     stdio_utf8.force_utf8_streams(sys.stdout, sys.stderr)
-    args = build_parser().parse_args(argv)
+    args = build_parser().parse_args(
+        argv, namespace=argparse.Namespace(library=None, output=None)
+    )
+    try:
+        cfg = feed_read.load_config(args.config, explicit=args.config is not None)
+    except feed_read.ConfigError as exc:
+        print(f"album_scan: {exc}", file=sys.stderr)
+        return _EXIT_UNUSABLE_PATH
 
-    library = Path(args.library).expanduser()
+    raw_library = args.library or cfg.album_library or DEFAULT_LIBRARY
+    library = Path(raw_library).expanduser()
+    if args.output is not None:
+        output_target = args.output
+    elif cfg.output_dir is not None:
+        output_target = str(Path(cfg.output_dir).expanduser() / "albums.json")
+    else:
+        output_target = DEFAULT_OUTPUT
 
     try:
-        toolbox = _toolbox_for(args, run)
+        toolbox = _toolbox_for(args, run, cfg.album_toolbox)
         result = resolve_albums(args.source, library, args.count, toolbox=toolbox)
     except (NotADirectoryError, PermissionError, ToolboxNotFoundError) as exc:
         # Each names a folder, never its path: the scan raises the first two with the
@@ -437,7 +460,7 @@ def main(
         for ref in result.refs
     ]
     records = [record for record, _entry in scanned]
-    code = _write_records(records, args.output)
+    code = _write_records(records, output_target)
     if code != _EXIT_OK:
         return code
     if args.cover_report is not None:

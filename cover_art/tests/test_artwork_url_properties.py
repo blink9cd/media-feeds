@@ -13,7 +13,8 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from cover_art import _is_recordable_url, artwork_url  # noqa: E402 - position only; keep below the bootstrap above
+from cover_art import artwork_url  # noqa: E402 - position only; keep below the bootstrap above
+from artwork_url_rule import is_recordable_url  # noqa: E402 - on sys.path once cover_art is imported
 from cover_art import AlbumRef  # noqa: E402 - position only; keep below the bootstrap above
 from hypothesis import HealthCheck, given, settings, strategies as st  # noqa: E402 - position only; keep below the bootstrap above
 from _offline_guard import setUpModule, tearDownModule  # noqa: E402, F401 - the bootstrap above; unittest calls the hooks by name
@@ -160,7 +161,7 @@ class ArtworkUrlPropertyTest(unittest.TestCase):
         # merely `str`, is what makes this property notice the rule's call site being
         # removed: the generated bodies carry hostile thumbnails on nearly every draw.
         result = artwork_url(REF, fetch=lambda _u, _t: body)
-        self.assertTrue(result.url is None or _is_recordable_url(result.url))
+        self.assertTrue(result.url is None or is_recordable_url(result.url))
 
 
 # Printable text mixed with a deliberate chance of a lone surrogate: the class of

@@ -25,7 +25,12 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))  # for _seams beside this file
 
-from _seams import music_answering, needs_toolbox, no_store  # noqa: E402 - import follows the sys.path bootstrap above
+from _seams import (  # noqa: E402 - import follows the sys.path bootstrap above
+    MUSIC_IS_RUNNING_SCRIPT,
+    music_answering,
+    needs_toolbox,
+    no_store,
+)
 
 # Both come from album_scan, which re-exports them, not from their own modules: this
 # tool's bootstrap is what puts those folders on sys.path, and ruff's isort would sort a
@@ -177,11 +182,13 @@ class CommandLineCountsTest(unittest.TestCase):
         record = self._run_main(["--no-favorites"], run)
         self.assertIsNone(record["tracks"])
         self.assertIsNone(record["favorited"])
-        # The flag must skip the query, not run it and discard the answer: its whole
-        # point is staying off Music.app, mirroring --no-artwork staying off the
-        # network. The date-added query is the only one asked.
-        self.assertEqual(len(asked), 1)
-        self.assertIn("date added", asked[0])
+        # The flag must skip the counts query (and its running probe), not run it and
+        # discard the answer: its whole point is staying off Music.app, mirroring
+        # --no-artwork staying off the network. Only the date-added lookup's probe and
+        # query run.
+        self.assertEqual(len(asked), 2)
+        self.assertEqual(asked[0], MUSIC_IS_RUNNING_SCRIPT)
+        self.assertIn("date added", asked[1])
 
     def test_an_unreachable_music_still_writes_a_valid_record(self) -> None:
         # A denied automation permission, or Music.app going away between the two
@@ -190,7 +197,7 @@ class CommandLineCountsTest(unittest.TestCase):
         answering = music_answering(_NEWEST, "")
 
         def run(args: list[str], timeout: float) -> subprocess.CompletedProcess[str]:
-            if "date added" not in args[-1]:
+            if args[-1] != MUSIC_IS_RUNNING_SCRIPT and "date added" not in args[-1]:
                 raise OSError("osascript not found")
             return answering(args, timeout)
 
@@ -210,11 +217,18 @@ class CommandLineCountsTest(unittest.TestCase):
         contract covered ValueError, this killed the whole refresh with a traceback;
         it must degrade to null counts, just as an unreachable Music.app does.
         """
+        refused = False
 
         def popen_like(
             args: list[str], _timeout: float
         ) -> subprocess.CompletedProcess[str]:
+            nonlocal refused
+            if args[-1] == MUSIC_IS_RUNNING_SCRIPT:
+                return subprocess.CompletedProcess(
+                    args=["osascript"], returncode=0, stdout="true\n", stderr=""
+                )
             if any("\x00" in argument for argument in args):
+                refused = True
                 raise ValueError("embedded null byte")
             return subprocess.CompletedProcess(
                 args=["osascript"], returncode=0, stdout="10\t2\t1994", stderr=""
@@ -229,6 +243,7 @@ class CommandLineCountsTest(unittest.TestCase):
         # with the test still green on every other assertion.
         with mock.patch("album_lookups.music_refs", return_value=[nul_ref]):
             record = self._run_main([], popen_like)
+        self.assertTrue(refused, "album_facts never reached the NUL-refusing seam")
         self.assertEqual(record["album"], "A\x00Record")
         self.assertIsNone(record["tracks"])
         self.assertIsNone(record["favorited"])

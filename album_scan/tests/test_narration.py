@@ -27,6 +27,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))  # for _seams beside this file
 
 from _seams import (  # noqa: E402 - import follows the sys.path bootstrap above
+    MUSIC_IS_RUNNING_SCRIPT,
     needs_toolbox,
     no_music,
     no_store,
@@ -85,9 +86,13 @@ class ControlCharacterEchoTest(unittest.TestCase):
     _ESC = "\x1b"
 
     def _music_returning(self, rows: str) -> object:
-        """A Music.app that answers with exactly these rows."""
+        """A Music.app that answers the running probe true, then these rows."""
 
-        def run(_args: list[str], _timeout: float) -> subprocess.CompletedProcess[str]:
+        def run(args: list[str], _timeout: float) -> subprocess.CompletedProcess[str]:
+            if args[-1] == MUSIC_IS_RUNNING_SCRIPT:
+                return subprocess.CompletedProcess(
+                    args=["osascript"], returncode=0, stdout="true\n", stderr=""
+                )
             return subprocess.CompletedProcess(
                 args=["osascript"], returncode=0, stdout=rows, stderr=""
             )
