@@ -168,6 +168,13 @@ class TestAnswerHead(unittest.TestCase):
                 self.assertEqual(answer, bounded_fetch.HeadAnswer(code, location))
                 self.assertTrue(error.fp.closed)
 
+    def test_a_3xx_falls_back_to_uri_header(self) -> None:
+        error = _http_error(302)
+        error.headers["URI"] = "/via-uri/"
+        answer = bounded_fetch.answer_head(_raising(error))
+        self.assertEqual(answer, bounded_fetch.HeadAnswer(302, "/via-uri/"))
+        self.assertTrue(error.fp.closed)
+
     def test_a_4xx_or_5xx_is_raised_unchanged_and_closed(self) -> None:
         for code in (404, 429, 500):
             with self.subTest(code=code):

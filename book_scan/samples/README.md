@@ -21,8 +21,8 @@ python book_scan/book_scan.py \
 
 A user id is required, from `--user-id` or `BOOK_SCAN_USER_ID` (see `book_scan.md`),
 but its value is never read on this path: `--feed-file` short-circuits the fetch
-entirely, so no URL is ever built from it. `example-reader` is an obvious placeholder,
-not a real Goodreads account (example values are obvious fakes), and the fixture's own
+entirely, so no URL is ever built from it. `example-reader` is a placeholder,
+not a real Goodreads account, and the fixture's own
 `<title>` and `<link>` elements separately name "Fictional Reader" as the shelf's
 account holder.
 

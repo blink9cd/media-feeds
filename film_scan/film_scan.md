@@ -224,7 +224,8 @@ python path/to/film_scan/film_scan.py --username YOUR_LETTERBOXD_USERNAME \
 Reads the diary feed from a local file instead of fetching it over the network,
 and makes no TMDB request either, so every film is recorded with `poster: null`
 whether `FILM_SCAN_TMDB_TOKEN` is set or not.
-A username is still required, from `--username` or from `FILM_SCAN_USERNAME` (there
+A username is still required, from `--username`, `FILM_SCAN_USERNAME`, or
+`film_scan.username` in the shared config file (there
 is no separate "offline mode" flag), but its value is never read on this path:
 `feed_url` is only ever called in the fetch branch. This exists so the samples pair
 (`samples/README.md`) is hand-runnable with no network, and so reproducing a record
@@ -278,17 +279,18 @@ in the shared config file; run `--help` for the current default of every optiona
 read from `FILM_SCAN_TMDB_TOKEN` or `film_scan.tmdb_token` in the shared config file,
 never from a CLI option:
 
-| Option          | Required | Description                                                                |
-| --------------- | -------- | -------------------------------------------------------------------------- |
-| `--username`    | no*      | Letterboxd username; falls back to `FILM_SCAN_USERNAME`.                   |
-| `--count`       | no       | How many most-recently-watched films to record.                            |
-| `--output`      | no       | Where to write the film record(s), relative to the working directory.      |
-| `--no-director` | no       | Skip the Wikidata director lookup and record a null director.              |
-| `--feed-file`   | no       | Read the diary feed from this local file instead of fetching it.           |
-| `--config`      | no       | Shared TOML config file (defaults to `~/.config/media_feeds/config.toml`). |
+| Option          | Required | Description                                                                                   |
+| --------------- | -------- | --------------------------------------------------------------------------------------------- |
+| `--username`    | no*      | Letterboxd username; falls back to `FILM_SCAN_USERNAME`, then `film_scan.username` in config. |
+| `--count`       | no       | How many most-recently-watched films to record.                                               |
+| `--output`      | no       | Where to write the film record(s) (falls back to `paths.output_dir` in config).               |
+| `--no-director` | no       | Skip the Wikidata director lookup and record a null director.                                 |
+| `--feed-file`   | no       | Read the diary feed from this local file instead of fetching it.                              |
+| `--config`      | no       | Shared TOML config file (defaults to `~/.config/media_feeds/config.toml`).                    |
 
-\* Optional at the parser only: one of `--username` and `FILM_SCAN_USERNAME` must be
-set, and `main` refuses with a usage error when neither is.
+\* Optional at the parser only: one of `--username`, `FILM_SCAN_USERNAME`, or
+`film_scan.username` in config must be set, and `main` refuses with a usage error when
+none is.
 
 ## Worked example
 

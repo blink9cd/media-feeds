@@ -47,7 +47,16 @@ WIDGET_URL = "https://www.goodreads.com/review/custom_widget/{user_id}"
 #: The one JavaScript string the widget sets. Single-quoted; a backslash escapes the
 #: next character (measured: \' \" \/ and \n).
 _WIDGET_CODE = re.compile(r"var widget_code = '((?:[^'\\]|\\.)*)'", re.DOTALL)
-_JS_ESCAPE = re.compile(r"\\(.)", re.DOTALL)
+_JS_ESCAPE = re.compile(r"\\(?:u([0-9a-fA-F]{4})|x([0-9a-fA-F]{2})|(.))", re.DOTALL)
+_SIMPLE_JS_ESCAPES = {
+    "n": "\n",
+    "r": "\r",
+    "t": "\t",
+    "/": "/",
+    '"': '"',
+    "'": "'",
+    "\\": "\\",
+}
 
 #: Goodreads' five rating words, each the `title` of the rating span.
 _RATING_WORDS = {
@@ -76,14 +85,22 @@ def widget_url(user_id: str) -> str:
     return WIDGET_URL.format(user_id=urllib.parse.quote(user_id, safe=""))
 
 
+def _unescape_js(match: re.Match[str]) -> str:
+    """Decode one JavaScript string escape sequence."""
+    unicode_hex, byte_hex, simple = match.groups()
+    if unicode_hex is not None:
+        return chr(int(unicode_hex, 16))
+    if byte_hex is not None:
+        return chr(int(byte_hex, 16))
+    return _SIMPLE_JS_ESCAPES.get(simple, simple)
+
+
 def widget_html(body: bytes) -> str | None:
     """The HTML inside the widget's `widget_code` string, unescaped; None if absent."""
     match = _WIDGET_CODE.search(body.decode("utf-8", errors="replace"))
     if match is None:
         return None
-    return _JS_ESCAPE.sub(
-        lambda m: "\n" if m.group(1) == "n" else m.group(1), match.group(1)
-    )
+    return _JS_ESCAPE.sub(_unescape_js, match.group(1))
 
 
 class _WidgetParser(HTMLParser):
@@ -194,7 +211,7 @@ def read_widget(
     """
     try:
         if widget_file is not None:
-            body = widget_file.read_bytes()
+            body = feed_read.read_bounded_file(widget_file)
         else:
             body = fetch(widget_url(user_id), feed_read.FEED_TIMEOUT_SECONDS)
     except (OSError, ValueError, http.client.HTTPException) as exc:

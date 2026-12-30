@@ -59,7 +59,7 @@ def resolve_source(
         origin = "--source"
     else:
         from_env = os.environ.get(SOURCE_ENV)
-        if from_env:
+        if from_env and from_env.strip():
             source = from_env
             origin = SOURCE_ENV
         elif config_source:
@@ -88,7 +88,7 @@ def resolve_csv_dir(
     """
     csv_dir = given
     if csv_dir is None:
-        from_env = os.environ.get(CSV_DIR_ENV)
+        from_env = (os.environ.get(CSV_DIR_ENV) or "").strip()
         if from_env:
             csv_dir = Path(from_env)
         elif config_csv_dir:

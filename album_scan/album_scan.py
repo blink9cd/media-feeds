@@ -188,7 +188,8 @@ def _toolbox_for(
         return None
     min_stars = None if args.no_favorites else args.favorite_min_stars
     explicit_toolbox = args.toolbox
-    if explicit_toolbox is None and not os.environ.get("APPLE_MUSIC_TOOLBOX"):
+    env_toolbox = (os.environ.get("APPLE_MUSIC_TOOLBOX") or "").strip()
+    if explicit_toolbox is None and not env_toolbox:
         explicit_toolbox = config_toolbox
     return open_toolbox(
         explicit_toolbox,
@@ -410,16 +411,25 @@ def main(
     # it is read in a terminal, and a locale-derived encoding would fail on any
     # non-ASCII artist or album name.
     stdio_utf8.force_utf8_streams(sys.stdout, sys.stderr)
-    args = build_parser().parse_args(
+    parser = build_parser()
+    args = parser.parse_args(
         argv, namespace=argparse.Namespace(library=None, output=None)
     )
+    if args.library is not None and not args.library.strip():
+        parser.error("--library must not be empty")
+    if args.toolbox is not None and not args.toolbox.strip():
+        parser.error("--toolbox must not be empty")
     try:
         cfg = feed_read.load_config(args.config, explicit=args.config is not None)
     except feed_read.ConfigError as exc:
         print(f"album_scan: {exc}", file=sys.stderr)
         return _EXIT_UNUSABLE_PATH
 
-    raw_library = args.library or cfg.album_library or DEFAULT_LIBRARY
+    raw_library = (
+        args.library
+        if args.library is not None
+        else (cfg.album_library or DEFAULT_LIBRARY)
+    )
     library = Path(raw_library).expanduser()
     if args.output is not None:
         output_target = args.output
@@ -432,23 +442,19 @@ def main(
         toolbox = _toolbox_for(args, run, cfg.album_toolbox)
         result = resolve_albums(args.source, library, args.count, toolbox=toolbox)
     except (NotADirectoryError, PermissionError, ToolboxNotFoundError) as exc:
-        # Each names a folder, never its path: the scan raises the first two with the
-        # root's final component only (src/folder_scan.py, `newest_albums`), and the
-        # toolbox lookup names a folder it was given the same way.
+        # Each names a folder, never its path.
         print(f"album_scan: {exc}", file=sys.stderr)
         return _EXIT_UNUSABLE_PATH
 
     if not result.refs:
-        # Exit 1 means zero albums found and nothing written, for any cause but a
-        # refused automation permission, which exits 3. Finding fewer than --count
-        # asked for is success, not this case.
+        # Exit 1 means zero albums found; refused automation permission exits 3.
         print(_no_album_line(args.source, library, result.cause), file=sys.stderr)
-        if is_permission_denied(result.cause):
-            return _EXIT_AUTOMATION_DENIED
-        return _EXIT_NO_ALBUM
+        return (
+            _EXIT_AUTOMATION_DENIED
+            if is_permission_denied(result.cause)
+            else _EXIT_NO_ALBUM
+        )
 
-    # One facts lookup and one artwork lookup per album, not one for the whole run:
-    # --count's network and subprocess cost scales with how many albums are recorded.
     options = FactsOptions(
         library=library,
         favorites=not args.no_favorites,
@@ -464,14 +470,8 @@ def main(
     if code != _EXIT_OK:
         return code
     if args.cover_report is not None:
-        # After the record, never instead of it: the report describes a written record.
         write_cover_report(args.cover_report, [entry for _record, entry in scanned])
-    # Names the source that answered on every success, the fallback case included
-    # above, so an operator never has to infer it from --source alone (under auto,
-    # either source can answer). On stderr unconditionally, even when writing a
-    # file: a program whose messages change stream depending on how it was invoked
-    # cannot be reasoned about, and stdout is reserved for the record(s) alone so
-    # `--output -` piped anywhere gets nothing but parseable JSON.
+    # Always on stderr so `--output -` stdout carries only parseable JSON.
     print(
         f"album_scan: wrote {len(records)} album(s), newest "
         f"{terminal_safe_text(records[0]['artist'])} - "
@@ -479,12 +479,7 @@ def main(
         f"(source: {result.resolved_source}{_toolbox_note(toolbox)})",
         file=sys.stderr,
     )
-    # A refused grant under auto has already written the folder's record above, and
-    # still exits 3: a denial never passes as a quiet day. What a caller does with
-    # that record is the caller's.
-    if is_permission_denied(result.cause):
-        return _EXIT_AUTOMATION_DENIED
-    return _EXIT_OK
+    return _EXIT_AUTOMATION_DENIED if is_permission_denied(result.cause) else _EXIT_OK
 
 
 if __name__ == "__main__":  # pragma: no cover - CLI entry point

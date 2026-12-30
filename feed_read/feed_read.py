@@ -1,15 +1,16 @@
-"""Shared helpers for the Letterboxd and Goodreads feed adapters.
+"""Shared helpers for the media-feeds tools.
 
-Both adapters fetch a public RSS document over HTTPS, walk its `<item>` elements, turn
-vendor date strings into dates, take the same "at least one" integer options, and
-write their records the same way: atomically, as a JSON array. Only the field
-extraction differs, so only that lives in each adapter. Pure apart from `real_fetch`,
-the one network seam, which every unit test replaces with a fake, and `write_records`,
-the one place either adapter touches the filesystem. The fetch itself (the URL rule,
-the request, and the bounded body read) is the shared `bounded_fetch` library's, and
-is re-exported here under the names the adapters already use.
+Provides RSS fetching and `<item>` walking, vendor date parsing, positive-integer CLI
+option validation, bounded local-file reads, atomic JSON record writing (shared with
+`album_scan`), and shared TOML configuration helpers (re-exported from
+`src/feed_config.py` for `film_scan`, `book_scan`, `album_scan`, and
+`media_feeds_setup`). Pure apart from `real_fetch`, the network seam every unit test
+replaces with a fake, and the file helpers (`read_bounded_file`, `write_records`, and
+the config file I/O). The fetch itself (the URL rule, the request, and the bounded body
+read) is the shared `bounded_fetch` library's, and is re-exported here under the names
+the adapters already use.
 
-No CLI: this is an internal helper library imported by the adapters, with no standalone
+No CLI: this is an internal helper library imported by the tools, with no standalone
 command-line entry point.
 """
 
@@ -272,9 +273,8 @@ def terminal_safe_text(value: str) -> str:
     one comparison, and a rule written as "the controls" does not need revisiting when
     a parser somewhere grows more permissive.
 
-    album_scan and cover_art apply the same rule at their own echo sites, in their own
-    copy: they deliberately share no code with this module, as `https_url_or_none` and
-    cover_art's `is_recordable_url` already do.
+    `album_scan` applies the same rule at its own echo sites via `album_scan/src/notices.py`
+    (kept local there so `notices` needs no import bootstrap).
     """
     return "".join(
         f"\\x{ord(char):02x}"
@@ -296,6 +296,22 @@ def positive_int(text: str) -> int:
     if value < 1:
         raise argparse.ArgumentTypeError(f"must be at least 1, not {value}")
     return value
+
+
+def read_bounded_file(path: Path, *, limit: int = BODY_LIMIT_BYTES) -> bytes:
+    """Read `path` up to `limit` bytes, raising `ValueError` if larger or unreadable.
+
+    Reports `OSError` failures by file name only (never the full filesystem path) so
+    local `--feed-file` error messages never leak machine directory layouts.
+    """
+    try:
+        with path.open("rb") as handle:
+            data = handle.read(limit + 1)
+    except OSError as exc:
+        raise ValueError(f"{path.name}: {exc.strerror or type(exc).__name__}") from exc
+    if len(data) > limit:
+        raise ValueError(f"{path.name}: file exceeds {limit} bytes")
+    return data
 
 
 def write_records(path: Path, records: Sequence[Mapping[str, object]]) -> None:
@@ -350,7 +366,7 @@ def write_records(path: Path, records: Sequence[Mapping[str, object]]) -> None:
     except OSError:
         # A failed write or rename must not leave the temp file beside the record;
         # it is this function's file to remove, and the cause is re-raised as is.
-        tmp.unlink()
+        tmp.unlink(missing_ok=True)
         raise
 
 

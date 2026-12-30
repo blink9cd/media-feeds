@@ -303,6 +303,64 @@ class FeedConfigTest(unittest.TestCase):
             give_dir.assert_not_called()
             self.assertEqual(stat.S_IMODE(shared_root.stat().st_mode), 0o755)
 
+    def test_toml_str_escapes_del_and_round_trips(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg_path = Path(tmp) / "config.toml"
+            cfg = feed_read.MediaFeedsConfig(film_username="name\x7fwith-del")
+            rendered = feed_read.render_config_toml(cfg)
+            self.assertIn("\\u007f", rendered)
+            self.assertNotIn("\x7f", rendered)
+            feed_read.write_config(cfg_path, cfg)
+            loaded = feed_read.load_config(cfg_path, explicit=True)
+            self.assertEqual(loaded.film_username, "name\x7fwith-del")
+
+    def test_write_config_rejects_lone_surrogate_before_creating_temp_file(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg_path = Path(tmp) / "nested" / "config.toml"
+            cfg = feed_read.MediaFeedsConfig(film_username="bad\ud800value")
+            with self.assertRaises(feed_read.ConfigError):
+                feed_read.write_config(cfg_path, cfg)
+            self.assertFalse(cfg_path.parent.exists())
+
+    def test_load_config_raises_on_dangling_symlink(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            dangling = Path(tmp) / "config.toml"
+            with mock.patch.object(Path, "is_symlink", return_value=True):
+                with self.assertRaisesRegex(feed_read.ConfigError, "broken symlink"):
+                    feed_read.load_config(dangling, explicit=False)
+
+    def test_write_config_skips_chmod_when_ancestor_under_home_is_symlink(self) -> None:
+        import feed_config
+
+        with tempfile.TemporaryDirectory() as tmp:
+            fake_home = Path(tmp)
+            dot_config = fake_home / ".config"
+            default_dir = dot_config / "media_feeds"
+            default_dir.mkdir(parents=True)
+            cfg_path = default_dir / "config.toml"
+            orig_is_symlink = Path.is_symlink
+
+            def fake_is_symlink(path: Path) -> bool:
+                if os.path.abspath(path) == os.path.abspath(dot_config):
+                    return True
+                return orig_is_symlink(path)
+
+            with (
+                mock.patch.object(Path, "home", return_value=fake_home),
+                mock.patch.object(
+                    Path, "is_symlink", autospec=True, side_effect=fake_is_symlink
+                ),
+                mock.patch.object(
+                    feed_config, "_give_dir_mode", wraps=feed_config._give_dir_mode
+                ) as give_dir,
+            ):
+                feed_read.write_config(
+                    cfg_path, feed_read.MediaFeedsConfig(film_username="ancestor_link")
+                )
+            give_dir.assert_not_called()
+
 
 if __name__ == "__main__":  # pragma: no cover - test entry point
     unittest.main()

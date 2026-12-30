@@ -85,10 +85,12 @@ def load_config(
     `ConfigError`. An unreadable or malformed file always raises `ConfigError`.
     """
     target = path.expanduser() if path is not None else default_config_path()
-    if not target.exists():
+    if not target.exists() and not target.is_symlink():
         if explicit:
             raise ConfigError(f"config file not found: {target.name}")
         return MediaFeedsConfig()
+    if target.is_symlink() and not target.exists():
+        raise ConfigError(f"config file is a broken symlink: {target.name}")
     try:
         raw_text = target.read_text(encoding="utf-8")
     except OSError as exc:
@@ -135,7 +137,11 @@ def check_config_permissions(path: Path) -> str | None:
 
 def _toml_str(value: str) -> str:
     """Encode a Python string as a TOML basic string literal."""
-    return json.dumps(value, ensure_ascii=False)
+    try:
+        value.encode("utf-8")
+    except UnicodeEncodeError as exc:
+        raise ConfigError("config value contains an unpaired surrogate") from exc
+    return json.dumps(value, ensure_ascii=False).replace("\x7f", "\\u007f")
 
 
 def _render_section(name: str, entries: list[tuple[str, str | None]]) -> list[str]:
@@ -215,6 +221,17 @@ def _give_dir_mode(path: Path) -> None:
         os.close(dir_fd)  # pragma: only-on posix
 
 
+def _has_symlink_component_under_home(parent: Path) -> bool:
+    """Whether `parent` or any ancestor strictly below `Path.home()` is a symlink."""
+    home_abs = Path(os.path.abspath(Path.home()))
+    current = Path(os.path.abspath(parent))
+    while current != home_abs and current.parent != current:
+        if current.is_symlink():
+            return True
+        current = current.parent
+    return False
+
+
 def _ensure_parent_dir(parent: Path) -> None:
     """Create `parent`, setting POSIX `0700` only if newly created or the default dir."""
     if parent.parent != parent:
@@ -222,7 +239,9 @@ def _ensure_parent_dir(parent: Path) -> None:
     try:
         parent.mkdir(mode=_CONFIG_DIR_MODE, exist_ok=False)
     except FileExistsError:
-        if _is_default_config_dir(parent) and not parent.is_symlink():
+        if _is_default_config_dir(parent) and not _has_symlink_component_under_home(
+            parent
+        ):
             _give_dir_mode(parent)
     else:
         _give_dir_mode(parent)
@@ -247,7 +266,7 @@ def write_config(path: Path, cfg: MediaFeedsConfig) -> None:
             handle.write(text)
         os.replace(tmp, target)
     except OSError:
-        tmp.unlink()
+        tmp.unlink(missing_ok=True)
         raise
 
 

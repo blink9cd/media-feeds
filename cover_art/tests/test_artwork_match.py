@@ -456,6 +456,43 @@ class NameLengthCapTest(unittest.TestCase):
                     pick_album(pool, artist=artist, album=album, year=1969, tracks=17)
                 )
 
+    def test_release_year_rejects_short_numeric_prefix(self) -> None:
+        for short_date in ("", "2", "20", "999", "20-01-01"):
+            with self.subTest(releaseDate=short_date):
+                self.assertIsNone(
+                    artwork_match.release_year({"releaseDate": short_date})
+                )
+
+    def test_boolean_track_count_does_not_match_integer_tracks(self) -> None:
+        # In Python bool subclasses int (True == 1), so a boolean trackCount must
+        # never satisfy a tracks=1 match alongside a matching year.
+        bool_cand: dict[str, object] = {
+            "artistName": "The Invented Quartet",
+            "collectionName": "Unrelated Single",
+            "releaseDate": "1969-05-01T07:00:00Z",
+            "trackCount": True,
+        }
+        self.assertIsNone(
+            pick_album(
+                [bool_cand],
+                artist="The Invented Quartet",
+                album="Placeholder Album",
+                year=1969,
+                tracks=1,
+            )
+        )
+        int_cand = {**bool_cand, "trackCount": 1}
+        self.assertIs(
+            pick_album(
+                [int_cand],
+                artist="The Invented Quartet",
+                album="Placeholder Album",
+                year=1969,
+                tracks=1,
+            ),
+            int_cand,
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -337,7 +337,7 @@ def release_year(candidate: dict) -> int | None:
     if not isinstance(raw, str):
         return None
     head = raw[:_YEAR_LENGTH]
-    if not head.isdecimal():
+    if len(head) != _YEAR_LENGTH or not head.isdecimal():
         return None
     return int(head)
 
@@ -461,7 +461,12 @@ def pick_album(
         base, qualifier = split
         name_matches = _same_work(wanted_base, wanted_qualifier, base, qualifier)
         year_matches = year is not None and release_year(candidate) == year
-        tracks_match = tracks is not None and candidate.get("trackCount") == tracks
+        track_count = candidate.get("trackCount")
+        tracks_match = (
+            tracks is not None
+            and not isinstance(track_count, bool)
+            and track_count == tracks
+        )
         # Two doors in, and one veto. A candidate earns consideration by being the
         # same name, or by agreeing on both independent facts at once. Either fact
         # alone, without the name, is too weak: a year matches across a whole year's

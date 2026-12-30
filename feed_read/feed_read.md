@@ -151,9 +151,9 @@ somewhere grows more permissive.
 
 The record is deliberately left alone. It is JSON the site reads through
 `textContent`, where a control character is inert; escaping it there would change the
-data in order to protect a terminal. `album_scan` and `cover_art` apply the same rule at
-their own echo sites, in their own copy: they share no code with `feed_read`, just as
-`https_url_or_none` and `cover_art`'s `is_recordable_url` do not.
+data in order to protect a terminal. `album_scan` applies the same rule at its own
+echo sites in `album_scan/src/notices.py` (kept local there so `notices` needs no
+import bootstrap).
 
 ## Why `parsedate_to_datetime`, not `strptime`
 
@@ -285,9 +285,12 @@ retrying a 404.
 
 ## Usage
 
-Not a standalone CLI. Each adapter (`film_scan.py`, `book_scan.py`) imports it, as do
-`wikidata_director.py` and `../film_scan/src/film_parse.py`, through a `sys.path`
-bootstrap that puts `<root>/feed_read` on the path from the importer's own `__file__`
+Not a standalone CLI. Each adapter (`film_scan.py`, `book_scan.py`, `album_scan.py`)
+imports it, as do `media_feeds_setup.py`, `wikidata_director.py`, and the private
+`src/` modules (`../film_scan/src/film_parse.py`, `../film_scan/src/tmdb_poster.py`,
+`../book_scan/src/goodreads_cover.py`, `../book_scan/src/goodreads_rss.py`,
+`../book_scan/src/goodreads_widget.py`), through a `sys.path` bootstrap that puts
+`<root>/feed_read` on the path from the importer's own `__file__`
 (`../stdio_utf8/stdio_utf8.md`, "How this project's tools import it"). `feed_read` in turn puts `bounded_fetch` on the
 path with a bootstrap of its own, from its own file, so anything that can import
 `feed_read` gets the fetch with it. An adapter calls `real_fetch` (or its own injected
@@ -301,9 +304,8 @@ records atomically.
 ## Testing
 
 The suites live under `tests/`, one module per concern, behind the `test_feed_read.py`
-aggregator that folds them into one run and floors each file's test count: the suite
-outgrew the file-length bar, and the standing rule is to decompose one rather than
-compress it. `tests/test_feed_read_items.py` exercises `feed_items` against literal
+aggregator that folds them into one run and floors each file's test count, keeping each
+concern in its own reviewable module. `tests/test_feed_read_items.py` exercises `feed_items` against literal
 `bytes` bodies, the entity-expansion-guard cases described above included, in addition
 to its ordering, empty-channel, and malformed-XML cases; `tests/test_feed_read_fetch.py`
 exercises `real_fetch`'s wiring to `bounded_fetch`, the User-Agent included, without a
@@ -312,7 +314,11 @@ rather than copies; `tests/test_feed_read_values.py`
 exercises `rfc822_date`, `iso_date`, `terminal_safe_text`, and `positive_int` against
 literal `str` values (the property test holding the re-exported `https_url_or_none` to
 its whole contract lives with the rule, in `bounded_fetch`'s own suites);
-and `tests/test_feed_read_write.py` exercises `write_records` against a temporary
+`tests/test_feed_read_config.py` covers shared TOML config loading, writing, permissions,
+and output-path resolution; `tests/test_feed_read_gone.py` covers `feed_gone`;
+`tests/test_feed_read_fuzz.py` holds the `feed_items` property tests;
+`tests/test_feed_read_env_declared.py` checks environment-variable declarations;
+and `tests/test_feed_read_write.py` exercises `write_records` and `read_bounded_file` against a temporary
 directory: its bytes, the parents it creates, its temp file (a symlink planted at the
 old fixed name is neither written through nor renamed, the file sits beside the record
 under a name that is not that one, the record's mode is `0o644` under a restrictive
@@ -323,5 +329,5 @@ of them touch the network. Each adapter's own CLI suite proves the wiring at its
 sites. The suites run through the aggregator `test_feed_read.py`, which pairs with
 `feed_read.py` by the ordinary same-directory `<name>.py` / `test_<name>.py` naming.
 
-This module is a library with no standalone CLI, so it has no runnable `samples/`
+This module is a library with no standalone CLI, so it has no runnable samples
 directory.

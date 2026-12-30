@@ -21,6 +21,7 @@ from __future__ import annotations
 import errno
 import os
 import re
+import stat
 from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Final
@@ -170,13 +171,26 @@ def _depth_below(root: Path, folder: Path) -> int | None:
     return None
 
 
+#: Windows reparse-tag bit marking name surrogates (symlinks, junctions, mount points).
+_REPARSE_NAME_SURROGATE: Final = 0x20000000
+
+
+def _is_real_dir(entry: Path) -> bool:
+    """Whether *entry* is a real folder, not a symlink or Windows junction/surrogate."""
+    try:
+        info = os.lstat(entry)
+    except OSError:
+        return False
+    if stat.S_ISLNK(info.st_mode) or (
+        getattr(info, "st_reparse_tag", 0) & _REPARSE_NAME_SURROGATE
+    ):
+        return False
+    return stat.S_ISDIR(info.st_mode)
+
+
 def _visible_folders(folder: Path) -> list[Path]:
     """The folders directly inside *folder*, sorted, hidden and linked ones left out."""
-    return [
-        entry
-        for entry in _visible_entries(folder)
-        if not entry.is_symlink() and entry.is_dir()
-    ]
+    return [entry for entry in _visible_entries(folder) if _is_real_dir(entry)]
 
 
 def _visible_entries(folder: Path) -> list[Path]:

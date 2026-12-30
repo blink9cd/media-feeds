@@ -29,6 +29,7 @@ holds; a refusal of either kind is `TagOverCap`, which `folder_facts` reports by
 from __future__ import annotations
 
 import os
+import stat
 from collections.abc import Callable
 from pathlib import Path
 from typing import BinaryIO, Final, NamedTuple
@@ -127,21 +128,31 @@ def stars_for(rating_byte: int) -> int:
     return sum(1 for threshold in STAR_THRESHOLDS if rating_byte >= threshold)
 
 
+def _is_regular_file(path: Path) -> bool:
+    """Whether `path` itself (without following symlinks) is a regular file."""
+    try:
+        return stat.S_ISREG(os.lstat(path).st_mode)
+    except OSError:
+        return False
+
+
 def audio_files(album_dir: Path) -> list[Path]:
     """Every track under `album_dir`, at any depth, in one sorted order.
 
     Raises ValueError for a path no filesystem call accepts (a NUL in it); a folder
     that is missing or cannot be listed yields no tracks, as `os.walk` reports it.
+    Symlinks and non-regular files (FIFOs, device nodes) are skipped.
     """
     found: list[Path] = []
     for folder, subfolders, files in os.walk(album_dir):
         # Pruned in place, so the walk never enters a hidden folder.
         subfolders[:] = sorted(name for name in subfolders if not name.startswith("."))
-        found.extend(
-            Path(folder) / name
-            for name in files
-            if not name.startswith(".") and Path(name).suffix.lower() in AUDIO_SUFFIXES
-        )
+        for name in files:
+            if name.startswith(".") or Path(name).suffix.lower() not in AUDIO_SUFFIXES:
+                continue
+            candidate = Path(folder) / name
+            if _is_regular_file(candidate):
+                found.append(candidate)
     return sorted(found)
 
 
@@ -154,7 +165,7 @@ def _year_of(tags: ID3) -> int | None:
     number) reads as none.
     """
     frame = tags.get(_YEAR_FRAME)
-    if frame is None:
+    if frame is None or not frame.text:
         return None
     year: int | None = frame.text[0].year
     if year is None or not EARLIEST_YEAR <= year <= LATEST_YEAR:

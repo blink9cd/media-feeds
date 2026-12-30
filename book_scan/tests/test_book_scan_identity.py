@@ -125,15 +125,17 @@ class UserIdResolutionTest(unittest.TestCase):
         self.assertFalse(self.out.exists())
 
     def test_an_empty_env_var_counts_as_unset(self) -> None:
-        # `BOOK_SCAN_USER_ID=` (sourced from a half-filled identities file) must not
-        # become a fetch for a shelf with no id in its URL.
-        with (
-            patch.dict(os.environ, {_ENV_NAME: ""}),
-            redirect_stderr(io.StringIO()),
-            self.assertRaises(SystemExit) as ctx,
-        ):
-            offline_main(["--output", str(self.out)], fetch=_explode_fetch)
-        self.assertEqual(ctx.exception.code, 2)
+        # `BOOK_SCAN_USER_ID=` or whitespace-only (sourced from a half-filled identities
+        # file) must not become a fetch for a shelf with no id in its URL.
+        for value in ("", "   "):
+            with (
+                self.subTest(value=value),
+                patch.dict(os.environ, {_ENV_NAME: value}),
+                redirect_stderr(io.StringIO()),
+                self.assertRaises(SystemExit) as ctx,
+            ):
+                offline_main(["--output", str(self.out)], fetch=_explode_fetch)
+            self.assertEqual(ctx.exception.code, 2)
 
     def test_a_feed_file_run_still_needs_a_user_id_from_one_source(self) -> None:
         # The documented contract (a user id is still required, but its value is never

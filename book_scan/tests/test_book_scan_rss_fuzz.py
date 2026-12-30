@@ -85,8 +85,10 @@ def _items(draw: st.DrawFn) -> ET.Element:
 
 
 def _rated_item(rating: str) -> ET.Element:
-    """A dated item carrying only `rating`, for the falsifiers kept as seeds."""
+    """A dated item carrying `rating`, for the falsifiers kept as seeds."""
     item = ET.Element("item")
+    ET.SubElement(item, "title").text = "T"
+    ET.SubElement(item, "author_name").text = "A"
     ET.SubElement(item, "user_rating").text = rating
     ET.SubElement(item, "user_read_at").text = "Sat, 1 Aug 2026 00:00:00 +0000"
     return item
@@ -107,6 +109,8 @@ class TestNewestBooksProperties(unittest.TestCase):
         read = [record["read"] or "" for record in records]
         self.assertEqual(read, sorted(read, reverse=True))
         for record in records:
+            self.assertTrue(record["title"])
+            self.assertTrue(record["author"])
             self.assertIsNotNone(record["read"])
             dt.date.fromisoformat(record["read"] or "")
             self.assertIn(record["rating"], (None, 1, 2, 3, 4, 5))

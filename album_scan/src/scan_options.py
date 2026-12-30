@@ -3,8 +3,8 @@
 `album_scan.py` keeps `build_parser` and every `add_argument` call itself, so the
 parser and its options stay in the one file a CLI-to-doc check reads beside
 `album_scan.md`; this module holds the pieces that are not options (the defaults it
-names, the `--count` type, the formatter, and the long description and epilog), so the
-entry point stays under the file-length bar. Nothing here reads a library, a tag, or
+names, the `--count` type, the formatter, and the long description and epilog) to keep
+the entry point focused and reviewable. Nothing here reads a library, a tag, or
 Music.app.
 """
 
@@ -37,8 +37,8 @@ def positive_int(text: str) -> int:
     happens before any library scan, Music.app query, or store lookup: without the
     floor on --artwork-px, a zero or negative edge length went straight into a
     `0x0bb.webp` URL in the record. Defined locally, not in a shared module, on
-    purpose: a shared module for so small a function would need its own gate-checked
-    folder, a companion doc, and its own tests.
+    purpose: a shared module for so small a function would need its own folder,
+    a companion doc, and its own tests.
     """
     value = int(text)
     if value < 1:

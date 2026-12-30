@@ -334,11 +334,12 @@ def _resolve_user_id(
     config_user_id: str | None = None,
 ) -> str:
     """`--user-id`, else `BOOK_SCAN_USER_ID`, else config; usage error if unset."""
-    user_id = given
-    if user_id is None:
-        user_id = os.environ.get(USER_ID_ENV)
-    if not user_id:
-        user_id = config_user_id
+    if given is not None:
+        stripped = given.strip()
+        if not stripped:
+            parser.error("--user-id must not be empty")
+        return stripped
+    user_id = (os.environ.get(USER_ID_ENV) or "").strip() or config_user_id
     if not user_id:
         parser.error(
             f"--user-id is required: pass it, or set {USER_ID_ENV} in the environment"
@@ -347,18 +348,22 @@ def _resolve_user_id(
 
 
 def _read_shelf(
+    parser: argparse.ArgumentParser,
     args: argparse.Namespace,
     user_id: str,
     fetch: feed_read.Fetcher,
     config_key: str | None = None,
 ) -> SourceResult:
     """The shelf feed's candidates, or its failure's exit code after one stderr line."""
-    key = args.key
-    if key is None:
-        key = os.environ.get(KEY_ENV) or config_key
+    if args.key is not None:
+        key: str | None = args.key.strip()
+        if not key:
+            parser.error("--key must not be empty")
+    else:
+        key = (os.environ.get(KEY_ENV) or "").strip() or config_key
     try:
         if args.feed_file is not None:
-            body = args.feed_file.read_bytes()
+            body = feed_read.read_bounded_file(args.feed_file)
         else:
             body = fetch(
                 feed_url(user_id, args.shelf, args.window, key),
@@ -388,12 +393,8 @@ def _gather(
     shelf: SourceResult = []
     export: SourceResult = []
     if source != "csv":
-        shelf = _read_shelf(
-            args,
-            _resolve_user_id(parser, args.user_id, cfg.book_user_id),
-            fetch,
-            cfg.book_key,
-        )
+        uid = _resolve_user_id(parser, args.user_id, cfg.book_user_id)
+        shelf = _read_shelf(parser, args, uid, fetch, cfg.book_key)
     if csv_dir is not None and source in ("csv", "both"):
         export = read_export(csv_dir, args.shelf)
     return source, combine_sources(source, shelf, export)

@@ -145,6 +145,54 @@ class AlbumScanConfigTest(unittest.TestCase):
             self.assertEqual(code, 2)
             self.assertIn("config", stderr.getvalue().lower())
 
+    def test_explicit_empty_library_or_toolbox_exits_2(self) -> None:
+        for flag in ("--library", "--toolbox"):
+            for value in ("", "   "):
+                with self.subTest(flag=flag, value=value):
+                    stderr = io.StringIO()
+                    with (
+                        contextlib.redirect_stderr(stderr),
+                        self.assertRaises(SystemExit) as ctx,
+                    ):
+                        album_scan.main(
+                            [flag, value, "--no-artwork", "--no-favorites"],
+                            fetch=_no_fetch,
+                            run=_no_run,
+                        )
+                    self.assertEqual(ctx.exception.code, 2)
+                    self.assertIn("must not be empty", stderr.getvalue())
+
+    def test_whitespace_only_toolbox_env_falls_back_to_config(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            bad_toolbox = root / "bad_toolbox"
+            bad_toolbox.mkdir()
+            cfg_path = root / "config.toml"
+            feed_read.write_config(
+                cfg_path,
+                feed_read.MediaFeedsConfig(album_toolbox=str(bad_toolbox)),
+            )
+            stderr = io.StringIO()
+            with (
+                mock.patch.dict(
+                    os.environ,
+                    {
+                        "APPLE_MUSIC_TOOLBOX": "   ",
+                        "HOME": str(root),
+                        "USERPROFILE": str(root),
+                    },
+                    clear=True,
+                ),
+                contextlib.redirect_stderr(stderr),
+            ):
+                code = album_scan.main(
+                    ["--config", str(cfg_path), "--source", "music"],
+                    fetch=_no_fetch,
+                    run=_no_run,
+                )
+            self.assertEqual(code, 2)
+            self.assertIn("bad_toolbox", stderr.getvalue())
+
 
 if __name__ == "__main__":  # pragma: no cover - test entry point
     unittest.main()

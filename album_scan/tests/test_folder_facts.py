@@ -9,10 +9,12 @@ Music.app or the network; the folder source never does.
 from __future__ import annotations
 
 import os
+import stat
 import sys
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from unittest import mock
 
 from mutagen.id3 import ID3, POPM, TDRC
 
@@ -248,6 +250,29 @@ class FolderFactsTest(unittest.TestCase):
                 on_unreadable=print,
             )
         )
+
+    def test_empty_tdrc_text_frame_returns_no_year(self) -> None:
+        tags = ID3()
+        frame = TDRC(encoding=3, text=[])
+        tags.add(frame)
+        self.assertIsNone(folder_facts._year_of(tags))
+
+    def test_audio_files_skips_non_regular_files_and_lstat_errors(self) -> None:
+        real_track = _write_mp3(self.album / "01.mp3")
+        link_like = _write_mp3(self.album / "02.mp3")
+        broken_stat = _write_mp3(self.album / "03.mp3")
+        orig_lstat = os.lstat
+
+        def fake_lstat(path: Path | str) -> os.stat_result:
+            name = Path(path).name
+            if name == link_like.name:
+                return os.stat_result((stat.S_IFLNK | 0o777, 0, 0, 0, 0, 0, 0, 0, 0, 0))
+            if name == broken_stat.name:
+                raise OSError("unreadable stat")
+            return orig_lstat(path)
+
+        with mock.patch("os.lstat", side_effect=fake_lstat):
+            self.assertEqual(folder_facts.audio_files(self.album), [real_track])
 
 
 if __name__ == "__main__":

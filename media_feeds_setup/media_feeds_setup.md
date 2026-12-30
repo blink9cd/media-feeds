@@ -35,6 +35,8 @@ tmdb_token = "<your-tmdb-read-token>"
 [book_scan]
 user_id = "12345678"
 csv_dir = "~/Downloads/goodreads"
+source = "widget"
+key = "<optional-goodreads-rss-key>"
 
 [album_scan]
 library = "~/Music/Albums"

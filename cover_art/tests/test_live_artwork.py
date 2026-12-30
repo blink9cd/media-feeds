@@ -27,7 +27,6 @@ import os
 import sys
 import unittest
 import urllib.error
-import urllib.request
 from pathlib import Path
 from unittest import mock
 
@@ -209,8 +208,7 @@ class LiveLookupTest(unittest.TestCase):
         # ship a "smaller" URL that saves nothing and pass every offline test. So
         # fetch it and read the real dimensions out of the image's own header (WebP
         # or JPEG, chosen by its magic bytes).
-        with urllib.request.urlopen(url, timeout=_PROBE_TIMEOUT_SECONDS) as response:
-            body = response.read()
+        body = _real_fetch(url, _PROBE_TIMEOUT_SECONDS)
         self.assertEqual(
             _image_size(body),
             (cover_art.DEFAULT_ARTWORK_PX, cover_art.DEFAULT_ARTWORK_PX),

@@ -183,12 +183,33 @@ class TestNewestBook(unittest.TestCase):
         # branch has no case anywhere else in this fixture, since every item above
         # supplies a plain-digit user_rating (including the literal "0" case).
         item = ET.fromstring(
-            "<item><title>No Rating Tag</title>"
+            "<item><title>No Rating Tag</title><author_name>A</author_name>"
             "<user_read_at>Mon, 1 Jun 2026 00:00:00 +0000</user_read_at></item>"
         )
         record = book_scan._record(item)
         assert record is not None
         self.assertIsNone(record["rating"])
+
+    def test_zero_publication_year_is_none(self) -> None:
+        for zero in ("0", "-0", "0000"):
+            with self.subTest(year=zero):
+                item = ET.fromstring(
+                    f"<item><title>T</title><author_name>A</author_name>"
+                    f"<user_read_at>Mon, 1 Jun 2026 00:00:00 +0000</user_read_at>"
+                    f"<book_published>{zero}</book_published></item>"
+                )
+                record = book_scan._record(item)
+                assert record is not None
+                self.assertIsNone(record["year"])
+
+    def test_blank_title_or_author_is_skipped(self) -> None:
+        for title, author in (("", "A"), ("T", "   "), ("", "")):
+            with self.subTest(title=title, author=author):
+                item = ET.fromstring(
+                    f"<item><title>{title}</title><author_name>{author}</author_name>"
+                    f"<user_read_at>Mon, 1 Jun 2026 00:00:00 +0000</user_read_at></item>"
+                )
+                self.assertIsNone(book_scan._record(item))
 
     def test_an_item_with_no_parseable_date_at_all_is_skipped(self) -> None:
         # Vendor-drift insurance: a reshaped feed must degrade to "no card", never a

@@ -343,6 +343,22 @@ def _read_body(
     return b"".join(chunks)
 
 
+def _build_opener() -> urllib.request.OpenerDirector:
+    """An HTTP/HTTPS opener with `HttpsOnlyRedirect` and no File/FTP/Data handlers."""
+    opener = urllib.request.OpenerDirector()
+    for handler in (
+        urllib.request.ProxyHandler(),
+        urllib.request.UnknownHandler(),
+        urllib.request.HTTPDefaultErrorHandler(),
+        HttpsOnlyRedirect(),
+        urllib.request.HTTPHandler(),
+        urllib.request.HTTPSHandler(),
+        urllib.request.HTTPErrorProcessor(),
+    ):
+        opener.add_handler(handler)
+    return opener
+
+
 def _real_fetch(url: str, timeout: float) -> bytes:
     """Fetch a URL: `timeout` bounds each socket operation, `_read_body` the body.
 
@@ -358,11 +374,12 @@ def _real_fetch(url: str, timeout: float) -> bytes:
     ResourceWarning nowhere near its cause, so it is closed here (the one place that
     knows the exception owns a stream) and re-raised unchanged.
 
-    The opener follows a redirect only to https (`HttpsOnlyRedirect`), so a hop onto
-    plain http raises `ValueError` before it is followed, which the callers already
-    treat as a lookup that was not heard.
+    The opener strips `FileHandler`, `FTPHandler`, and `DataHandler`, and follows a
+    redirect only to https (`HttpsOnlyRedirect`), so a hop onto plain http raises
+    `ValueError` before it is followed, which the callers already treat as a lookup
+    that was not heard.
     """
-    opener = urllib.request.build_opener(HttpsOnlyRedirect())
+    opener = _build_opener()
     try:
         with opener.open(url, timeout=timeout) as response:
             return _read_body(

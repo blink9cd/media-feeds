@@ -213,7 +213,7 @@ def _poster_lookup(
     """
     if offline:
         return _no_poster
-    token = os.environ.get(TMDB_TOKEN_ENV) or config_token
+    token = (os.environ.get(TMDB_TOKEN_ENV) or "").strip() or config_token
     if not token:
         print(
             f"film_scan: {TMDB_TOKEN_ENV} is unset, so no film gets a poster",
@@ -269,11 +269,12 @@ def main(
         return _EXIT_BAD_INPUT
 
     # Validate the identity before the feed branch: CLI > env > config.
-    username = args.username
-    if username is None:
-        username = os.environ.get(USERNAME_ENV)
-    if not username:
-        username = cfg.film_username
+    if args.username is not None:
+        username = args.username.strip()
+        if not username:
+            parser.error("--username must not be empty")
+    else:
+        username = (os.environ.get(USERNAME_ENV) or "").strip() or cfg.film_username
     if not username:
         parser.error(
             f"--username is required: pass it, or set {USERNAME_ENV} in the environment"
@@ -283,9 +284,9 @@ def main(
     )
 
     try:
-        # Statement form again, for the reason given above.
+        # Statement form so coverage.py tracks both branch arcs explicitly.
         if args.feed_file is not None:
-            body = args.feed_file.read_bytes()
+            body = feed_read.read_bounded_file(args.feed_file)
         else:
             body = fetch(feed_url(username), feed_read.FEED_TIMEOUT_SECONDS)
         items = feed_read.feed_items(body)
@@ -304,9 +305,9 @@ def main(
         # A 404 or 410 is final: its own exit, so a scheduled refresh does not retry.
         return feed_read.EXIT_FEED_GONE if feed_read.feed_gone(exc) else _EXIT_BAD_INPUT
 
-    # Statement form, not a conditional expression, for the reason the feed-file
-    # branch above records. Substituting the no-op lookup rather than branching at
-    # the call site keeps `newest_films` with exactly one way to be called.
+    # Statement form so coverage.py tracks both branch arcs explicitly. Substituting
+    # the no-op lookup rather than branching at the call site keeps `newest_films`
+    # with exactly one way to be called.
     # Annotated, not inferred: without this mypy narrows `resolve` to the exact
     # signature of _no_director and then rejects the `lookup` arm as incompatible.
     resolve: DirectorLookup

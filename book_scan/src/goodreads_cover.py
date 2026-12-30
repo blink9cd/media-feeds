@@ -144,15 +144,20 @@ class _BookPageParser(HTMLParser):
         self.content: str | None = None
         self.first_published: str | None = None
         self.published: str | None = None
-        # The tag name of the open publication-info element, None outside it. Its
-        # end tag closes it; an element left unclosed keeps it open to the end.
+        # The tag name and nesting depth of the open publication-info element,
+        # None / 0 outside it. Tracking depth keeps nested same-tag elements from
+        # closing the publication-info region early.
         self.info_tag: str | None = None
+        self._info_depth: int = 0
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         """Note entry into publication info; keep the first og:image tag's content."""
         values = dict(attrs)
-        if values.get("data-testid") == _PUBLICATION_INFO:
+        if self.info_tag is None and values.get("data-testid") == _PUBLICATION_INFO:
             self.info_tag = tag
+            self._info_depth = 1
+        elif tag == self.info_tag:
+            self._info_depth += 1
         if tag != "meta" or self.content is not None:
             return
         if values.get("property") == _OG_IMAGE:
@@ -161,7 +166,9 @@ class _BookPageParser(HTMLParser):
     def handle_endtag(self, tag: str) -> None:
         """Note leaving the publication-info element."""
         if tag == self.info_tag:
-            self.info_tag = None
+            self._info_depth -= 1
+            if self._info_depth == 0:
+                self.info_tag = None
 
     def handle_data(self, data: str) -> None:
         """Inside publication info, keep the first year of each line kind."""

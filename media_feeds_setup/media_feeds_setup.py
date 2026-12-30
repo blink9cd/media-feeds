@@ -44,11 +44,13 @@ _EXIT_MISSING = 1
 _EXIT_BAD_INPUT = 2
 
 _MODES = ("init", "doctor")
+_VALID_BOOK_SOURCES = ("widget", "rss", "csv", "both")
 
 _FILM_USER_ENV = "FILM_SCAN_USERNAME"
 _TMDB_TOKEN_ENV = "FILM_SCAN_TMDB_TOKEN"
 _BOOK_USER_ENV = "BOOK_SCAN_USER_ID"
 _BOOK_CSV_ENV = "BOOK_SCAN_CSV_DIR"
+_BOOK_SOURCE_ENV = "BOOK_SCAN_SOURCE"
 _TOOLBOX_ENV = "APPLE_MUSIC_TOOLBOX"
 
 
@@ -141,10 +143,10 @@ def _find_sibling_toolbox(
 
 
 def _write_or_error(target: Path, cfg: feed_read.MediaFeedsConfig) -> int:
-    """Write `cfg` atomically or exit 2 with a stderr message on OSError."""
+    """Write `cfg` atomically or exit 2 with a stderr message on failure."""
     try:
         feed_read.write_config(target, cfg)
-    except OSError as exc:
+    except (OSError, feed_read.ConfigError) as exc:
         print(f"media_feeds_setup: could not write {target}: {exc}", file=sys.stderr)
         return _EXIT_BAD_INPUT
     print(f"media_feeds_setup: wrote {target}")
@@ -187,7 +189,11 @@ def _run_init(
         book_source=existing.book_source,
         book_key=existing.book_key,
     )
-    preview = feed_read.render_config_toml(cfg, redact_secrets=True)
+    try:
+        preview = feed_read.render_config_toml(cfg, redact_secrets=True)
+    except feed_read.ConfigError as exc:
+        print(f"media_feeds_setup: {exc}", file=sys.stderr)
+        return _EXIT_BAD_INPUT
     if apply:
         return _write_or_error(target, cfg)
 
@@ -199,12 +205,20 @@ def _run_init(
     return _EXIT_OK
 
 
-def _check_csv_dir(csv_dir_str: str | None) -> tuple[bool, str]:
+def _check_csv_dir(
+    csv_dir_str: str | None, *, required: bool = False
+) -> tuple[bool, str]:
     """Check Goodreads CSV export directory readiness."""
     if not csv_dir_str:
+        if required:
+            return (
+                True,
+                f"[MISSING] Goodreads CSV dir unset (required for --source csv or both; "
+                f"set {_BOOK_CSV_ENV} or book_scan.csv_dir)",
+            )
         return (
             False,
-            f"[WARN] Goodreads CSV dir unset (optional unless using --source csv; "
+            f"[WARN] Goodreads CSV dir unset (optional unless using --source csv or both; "
             f"set {_BOOK_CSV_ENV} or book_scan.csv_dir)",
         )
     csv_dir = Path(csv_dir_str).expanduser()
@@ -228,7 +242,7 @@ def _check_toolbox(
     user_id: Callable[[], int | None] = apple_source.current_uid,
 ) -> str:
     """Check apple-music-toolbox availability and trust for album_scan's Music.app source."""
-    configured = os.environ.get(_TOOLBOX_ENV) or cfg_toolbox
+    configured = (os.environ.get(_TOOLBOX_ENV) or "").strip() or cfg_toolbox
     if configured:
         candidate = Path(configured).expanduser()
         if not _is_valid_toolbox(candidate):
@@ -258,6 +272,12 @@ def _run_doctor(target: Path) -> int:
     lines: list[str] = []
     missing = False
 
+    if target.is_symlink() and not target.exists():
+        print(
+            f"media_feeds_setup: config file is a broken symlink: {target}",
+            file=sys.stderr,
+        )
+        return _EXIT_BAD_INPUT
     if target.exists():
         try:
             cfg = feed_read.load_config(target, explicit=True)
@@ -276,7 +296,7 @@ def _run_doctor(target: Path) -> int:
             "(run media_feeds_setup.py --mode init to create it)"
         )
 
-    film_user = os.environ.get(_FILM_USER_ENV) or cfg.film_username
+    film_user = (os.environ.get(_FILM_USER_ENV) or "").strip() or cfg.film_username
     if film_user:
         lines.append("[OK] film_scan Letterboxd username configured")
     else:
@@ -286,7 +306,7 @@ def _run_doctor(target: Path) -> int:
             "or run media_feeds_setup.py --mode init"
         )
 
-    tmdb_token = os.environ.get(_TMDB_TOKEN_ENV) or cfg.film_tmdb_token
+    tmdb_token = (os.environ.get(_TMDB_TOKEN_ENV) or "").strip() or cfg.film_tmdb_token
     if tmdb_token:
         lines.append("[OK] film_scan TMDB token configured")
     else:
@@ -295,18 +315,34 @@ def _run_doctor(target: Path) -> int:
             "(set env var or film_scan.tmdb_token)"
         )
 
-    book_user = os.environ.get(_BOOK_USER_ENV) or cfg.book_user_id
+    raw_env_source = os.environ.get(_BOOK_SOURCE_ENV)
+    env_source = raw_env_source if raw_env_source and raw_env_source.strip() else None
+    raw_source = env_source or cfg.book_source or "widget"
+    valid_source = raw_source in _VALID_BOOK_SOURCES
+    if not valid_source:
+        missing = True
+        lines.append(
+            f"[MISSING] book_scan source is invalid: {raw_source!r} "
+            f"(expected one of {', '.join(_VALID_BOOK_SOURCES)})"
+        )
+    need_book_user = valid_source and raw_source in ("widget", "rss", "both")
+    need_csv_dir = valid_source and raw_source in ("csv", "both")
+
+    book_user = (os.environ.get(_BOOK_USER_ENV) or "").strip() or cfg.book_user_id
     if book_user:
         lines.append("[OK] book_scan Goodreads user id configured")
-    else:
+    elif need_book_user:
         missing = True
         lines.append(
             f"[MISSING] book_scan user id unset: set {_BOOK_USER_ENV} "
             "or run media_feeds_setup.py --mode init"
         )
+    elif valid_source:
+        lines.append(f"[OK] book_scan user id not required for source {raw_source!r}")
 
     csv_missing, csv_line = _check_csv_dir(
-        os.environ.get(_BOOK_CSV_ENV) or cfg.book_csv_dir
+        (os.environ.get(_BOOK_CSV_ENV) or "").strip() or cfg.book_csv_dir,
+        required=need_csv_dir,
     )
     missing = missing or csv_missing
     lines.append(csv_line)

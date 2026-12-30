@@ -258,6 +258,25 @@ class DowngradedRedirectTest(unittest.TestCase):
         finally:
             handler.redirect_request = original  # type: ignore[method-assign]
 
+    def test_opener_strips_file_ftp_and_data_handlers(self) -> None:
+        opener = cover_art._build_opener()
+        installed: list[object] = opener.handlers  # type: ignore[attr-defined]
+        for forbidden in (
+            urllib.request.FileHandler,
+            urllib.request.FTPHandler,
+            urllib.request.DataHandler,
+        ):
+            self.assertFalse(
+                any(isinstance(h, forbidden) for h in installed),
+                f"unexpected {forbidden.__name__}",
+            )
+        self.assertTrue(
+            any(isinstance(h, urllib.request.HTTPSHandler) for h in installed)
+        )
+        self.assertTrue(
+            any(isinstance(h, urllib.request.HTTPHandler) for h in installed)
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

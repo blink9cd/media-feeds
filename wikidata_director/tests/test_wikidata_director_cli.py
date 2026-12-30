@@ -134,6 +134,24 @@ class CliTest(unittest.TestCase):
         formatter_class = wikidata_director.build_parser().formatter_class
         self.assertIs(formatter_class, help_formatter.ReqAwareDefaultsFormatter)
 
+    def test_timeout_rejects_non_positive_non_finite_and_non_numeric(self) -> None:
+        for bad in ("0", "-1.5", "nan", "inf", "-inf", "abc"):
+            with self.subTest(timeout=bad):
+                with (
+                    contextlib.redirect_stderr(io.StringIO()),
+                    self.assertRaises(SystemExit) as caught,
+                ):
+                    wikidata_director.main(["--tmdb-id", "1", "--timeout", bad])
+                self.assertEqual(caught.exception.code, 2)
+
+    def test_no_director_message_escapes_control_characters_in_tmdb_id(self) -> None:
+        code, _out, err = self._run(
+            ["--tmdb-id", "bad\x1b[31mid"], lambda _u, _t: b"{}"
+        )
+        self.assertEqual(code, 1)
+        self.assertIn("\\x1b", err)
+        self.assertNotIn("\x1b", err)
+
 
 if __name__ == "__main__":
     unittest.main()

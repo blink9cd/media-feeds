@@ -369,7 +369,7 @@ class MainCoverFallbackTest(unittest.TestCase):
 
     def test_a_book_with_no_book_id_makes_no_lookup(self) -> None:
         shelf = _shelf(
-            b"<item><title>No Id</title>"
+            b"<item><title>No Id</title><author_name>A</author_name>"
             b"<user_read_at>Sun, 30 Aug 2026 00:00:00 +0000</user_read_at></item>"
         )
         pages = _Pages({})

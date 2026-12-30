@@ -2,6 +2,39 @@
 
 Notable changes to this project, newest first.
 
+## 0.5.2 - 2026-12-29
+
+### Security
+
+- `bounded_fetch`: added `is_public_redirect_target` as the default `redirect_validator` on
+  `build_opener` and `fetch_url` to refuse HTTPS redirects to non-public literal IPv4/IPv6
+  addresses (including IPv4-mapped IPv6 and non-canonical IPv4 forms normalized via
+  `socket.inet_aton`).
+- `album_scan` and `media_feeds_setup`: unified transitive `apple-music-toolbox` trust
+  checks (rejecting symlinks, wrong owners, and group/world-writable files inside the
+  toolbox tree).
+
+### Fixed
+
+- `media_feeds_setup`: validated `book_scan` source strictly against `widget`, `rss`, `csv`,
+  and `both`; treated whitespace-only `FILM_SCAN_USERNAME` and `BOOK_SCAN_USER_ID` env vars
+  as unset; caught `feed_read.ConfigError` during `--mode init` preview and write; and
+  handled dangling config symlinks and CSV-source readiness checks in `--mode doctor`.
+- `book_scan`: rejected explicit empty `--user-id` and `--key` options with exit `2`,
+  stripped whitespace-only `BOOK_SCAN_KEY` env vars, hardened CSV and widget parsing, and
+  fixed source error attribution.
+- `cover_art`: rejected boolean `trackCount` values from matching integer track counts and
+  rejected short numeric `releaseDate` prefixes.
+- `feed_read`, `film_scan`, `album_scan`, and `wikidata_director`: hardened TOML config
+  validation, atomic writes, and CLI input validation across adapters.
+
+### Documentation
+
+- Documented `is_public_redirect_target`, `redirect_validator`, and residual DNS/initial-hop
+  limits in `bounded_fetch.md`, updated `cover_art` redirect parity docs, added
+  `book_scan.source` and `book_scan.key` to `media_feeds_setup.md`, and updated importer and
+  `--feed-file` notes in `feed_read.md` and `book_scan.md`.
+
 ## 0.5.1 - 2026-12-26
 
 ### Fixed

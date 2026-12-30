@@ -4,20 +4,22 @@ urllib's stock opener follows a 3xx onto plain `http:` or `ftp:`. cover_art's fi
 is always a fixed https endpoint, but every later hop is the server's choice, and the
 reply read off a downgraded one would be parsed as the store's own, choosing or nulling
 a cover. This copies the https half of the rule the shared `bounded_fetch` library
-holds for the feed adapters. It leaves out four of that library's refusals, so it
+holds for the feed adapters. It leaves out five of that library's refusals, so it
 follows a hop bounded_fetch would refuse when the URL carries userinfo, a port that
-cannot be read, any raw whitespace or Unicode `C*` character, or a host or text that
+cannot be read, any raw whitespace or Unicode `C*` character, a host or text that
 cannot be sent as written (a `%` in the host, a host that does not encode as IDNA, a
-non-ASCII host, path or query). The first two guard headers this fetch never sends
-(`cover_art.md` says why). The last two are deliberate known differences, left out on
-purpose and pinned case by case by the parity test, rather than hops this copy guards.
+non-ASCII host, path or query), or a non-public literal IP host that bounded_fetch's
+default `redirect_validator` (`is_public_redirect_target`) blocks. The first two guard
+headers this fetch never sends (`cover_art.md` says why). The others are deliberate
+known differences, left out on purpose rather than hops this copy guards; the four
+URL-shape differences are pinned case by case by the parity test.
 It does refuse a backslash anywhere in the netloc, as that library does, since a
 browser reads one as `/`.
 cover_art depends on nothing outside its own folder (`cover_art.md`, "Why this is its
 own folder"), so it keeps this small copy rather than a sys.path bootstrap.
 tests/test_artwork_redirect.py proves it through the real opener, and
 tests/test_fetch_parity.py holds it to bounded_fetch's handler on every case it lists
-and asserts each of the four differences, so a change on either side fails a test.
+and asserts each of the four URL-shape differences, so a change on either side fails a test.
 """
 
 from __future__ import annotations

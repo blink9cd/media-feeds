@@ -1,27 +1,18 @@
 """A hardened HTTPS GET and HEAD, bounded in what they may open, send, and read back.
 
-The HEAD, and a GET that reads no body, report a redirect instead of following it.
-
-One rule for which URLs may be requested at all (`https_url_or_none`), one place a
-request is built (`build_request`, which refuses everything that rule refuses and any
-header that would break the request's framing), and one bounded body read
-(`read_body`, capped in size and in time). `fetch_url` chains the three around an
-opener from `build_opener`, whose redirect handler follows only https and keeps the
-caller's headers in their origin; it is the ONE network seam, which every unit test
-leaves alone: the pieces either side of it are tested on their own. `head_url` and
-`get_no_follow_url` are the other two seams: a HEAD, or a GET whose body is never read,
-through an opener from `build_no_follow_opener`, whose redirect handler follows nothing,
-with `answer_head` turning what comes back into a `HeadAnswer`.
-
-A pure library: no CLI, no `__main__`, standard library only. Each caller decides its
-own headers (a User-Agent a vendor requires, a bearer token) and its own timeout; this
-module decides only what is safe to send and how much may come back.
+One rule (`https_url_or_none`) for admissible URLs, one request builder (`build_request`),
+and one bounded body reader (`read_body`, capped in size and time). `fetch_url` chains them
+around `build_opener` (https-only redirects, same-origin caller headers); `head_url` and
+`get_no_follow_url` use `build_no_follow_opener` and `answer_head`. Pure stdlib library.
 """
 
 from __future__ import annotations
 
 import contextlib
+import email.message
 import http.client
+import ipaddress
+import socket
 import time
 import unicodedata
 import urllib.error
@@ -45,11 +36,8 @@ BODY_DEADLINE_SECONDS = 60.0
 #: Max bytes per `read1` call so size and deadline checks run at least this often.
 _READ_CHUNK_BYTES = 64 * 1024
 
-#: Unicode general categories starting with this letter are the control, format,
-#: surrogate, private-use and unassigned characters. None belongs unescaped in a URL,
-#: and no genuine vendor URL carries one, so `https_url_or_none` refuses the whole
-#: class rather than naming the few that are known to do damage. When this was
-#: written, media_feeds' cover-art code held the same constant for the same reason.
+#: Unicode general categories starting with this letter (control, format, surrogate,
+#: private-use, unassigned) are refused unescaped in URLs by `https_url_or_none`.
 _UNSAFE_CATEGORY_PREFIX = "C"
 
 #: Why a header is refused, and all the refusal says: never the name, never the value,
@@ -71,21 +59,9 @@ _REDIRECTS = range(300, 400)
 def https_url_or_none(url: str) -> str | None:
     r"""`url` when it is an https URL with a host, else None.
 
-    The one rule for a URL a record may carry or a request may be built from. A
-    caller applies it wherever it decides a URL (so a rejected one becomes "no URL"
-    in its own terms), and `build_request` applies it again at the sink, so none can
-    reach the opener by any route.
-
-    Admitted: an https URL with a non-empty ASCII host (that encodes cleanly as
-    IDNA), valid optional port, ASCII path and query, no userinfo, no backslash or
-    ``%`` in its netloc, and no whitespace or Unicode `C*` character (control,
-    format, surrogate, private use, unassigned). Refused: every other scheme, a
-    scheme-relative `//host/x`, an empty host, a `user:password@` prefix, `\` or `%`
-    anywhere in the netloc, an invalid port, non-ASCII host/path/query, an invalid
-    IDNA host, and a string `urlsplit` itself refuses.
-
-    The character scan runs on the RAW string before parsing because `urlsplit`
-    silently strips tab, CR, and LF.
+    Admits an https URL with an ASCII IDNA-valid host, valid optional port, ASCII path
+    and query, no userinfo, no `\\` or `%` in netloc, and no whitespace or Unicode `C*`
+    char (scanned raw before `urlsplit`, which silently strips tab/CR/LF).
     """
     if _has_unsafe_chars(url):
         return None
@@ -168,7 +144,11 @@ def _origin(url: str) -> tuple[str, str, int | None]:
     return parts.scheme.lower(), (parts.hostname or "").lower(), port
 
 
-def _extract_location(headers: http.client.HTTPMessage) -> str | None:
+#: RFC 6052 well-known NAT64 prefix: embeds IPv4 in IPv6, bypassing is_global checks.
+_NAT64_WELL_KNOWN = ipaddress.IPv6Network("64:ff9b::/96")
+
+
+def _extract_location(headers: email.message.Message) -> str | None:
     """Return the first ``Location`` or ``URI`` redirect header, or ``None``."""
     if "location" in headers:
         return headers["location"]
@@ -188,6 +168,41 @@ def _resolve_redirect_target(base_url: str, raw_location: str) -> str | None:
     return https_url_or_none(joined)
 
 
+def is_public_redirect_target(url: str, *, allow_loopback: bool = False) -> bool:
+    """Return False when `url`'s host is a non-public literal IP address.
+
+    Blocks non-global/multicast literal IPs (including IPv4-mapped IPv6 and
+    non-canonical IPv4 via `socket.inet_aton`); non-IP hostnames return True.
+    """
+    try:
+        hostname = urllib.parse.urlsplit(url).hostname
+    except ValueError:
+        return False
+    if not hostname:
+        return False
+    host = hostname.rstrip(".").lower()
+    if not host:
+        return False
+    if host == "localhost" or host.endswith(".localhost"):
+        return allow_loopback
+    addr: ipaddress.IPv4Address | ipaddress.IPv6Address
+    try:
+        addr = ipaddress.ip_address(host)
+    except ValueError:
+        try:
+            addr = ipaddress.IPv4Address(socket.inet_aton(host))
+        except OSError:
+            return True
+    if isinstance(addr, ipaddress.IPv6Address):
+        if addr in _NAT64_WELL_KNOWN:
+            return False
+        if addr.ipv4_mapped is not None:
+            addr = addr.ipv4_mapped
+    return (allow_loopback and addr.is_loopback) or (
+        addr.is_global and not addr.is_multicast
+    )
+
+
 class _HttpsOnlyRedirectHandler(urllib.request.HTTPRedirectHandler):
     """Follow a redirect only to https, carrying the caller's headers only in-origin.
 
@@ -205,7 +220,9 @@ class _HttpsOnlyRedirectHandler(urllib.request.HTTPRedirectHandler):
         """Hold the caller's headers, to re-attach on a same-origin hop."""
         super().__init__()
         self._headers = dict(headers)
-        self._redirect_validator = redirect_validator
+        self._redirect_validator = redirect_validator or is_public_redirect_target
+        self._initial_origin: tuple[str, str, int | None] | None = None
+        self._left_origin = False
 
     def http_error_302(
         self,
@@ -253,13 +270,16 @@ class _HttpsOnlyRedirectHandler(urllib.request.HTTPRedirectHandler):
         """The next hop for `newurl`; `ValueError` when it is not a valid https URL."""
         if https_url_or_none(newurl) is None:
             _refuse_redirect(fp)
-        if self._redirect_validator is not None and not self._redirect_validator(
-            newurl
-        ):
+        if not self._redirect_validator(newurl):
             _refuse_redirect(fp, "redirect target disallowed")
+        origin = _origin(req.full_url)
+        if self._initial_origin is None:
+            self._initial_origin = origin
         target = _origin(newurl)
+        if target != self._initial_origin:
+            self._left_origin = True
         hop = super().redirect_request(req, fp, code, msg, headers, newurl)
-        if hop is not None and target == _origin(req.full_url):
+        if hop is not None and not self._left_origin:
             for name, value in self._headers.items():
                 hop.add_unredirected_header(name, value)
         return hop
@@ -345,14 +365,7 @@ def fetch_url(
     *,
     redirect_validator: Callable[[str], bool] | None = None,
 ) -> bytes:
-    """Fetch `url` with `headers`, each socket operation bounded by `timeout`.
-
-    `read_body` bounds the body in size and time. HTTP errors raise
-    `urllib.error.HTTPError` unchanged; refused URLs, headers, and redirects raise
-    `ValueError` without quoting the target URL or header value. When
-    `redirect_validator` is provided, each resolved HTTPS redirect target must
-    return `True` before the redirected connection is opened.
-    """
+    """Fetch `url` with `headers`, each socket op bounded by `timeout` and `read_body`."""
     # Not covered: real network seam; build_request and read_body are unit-tested.
     request = build_request(url, headers)  # pragma: no cover
     opener = build_opener(
@@ -449,40 +462,29 @@ def answer_head(open_response: HeadOpen) -> HeadAnswer:
         if error.code not in _REDIRECTS:
             raise
         headers = error.headers
-        location = headers.get("Location") if headers is not None else None
+        location = _extract_location(headers) if headers is not None else None
         return HeadAnswer(error.code, location)
     with contextlib.closing(response):
         return HeadAnswer(response.status, None)
 
 
 def head_url(url: str, timeout: float, headers: Mapping[str, str]) -> HeadAnswer:
-    """HEAD `url` with `headers`, following no redirect, each socket wait `timeout`.
-
-    A 2xx or 3xx is returned as a `HeadAnswer` (`answer_head` says how), a 4xx or
-    5xx raises `urllib.error.HTTPError`, and a refused URL or header raises
-    `build_request`'s `ValueError` before any connection is opened. No body is read.
-    """
+    """HEAD `url` with `headers`, following no redirect and reading no body."""
     # Not covered: real network seam; build_request, opener, and answer_head are unit-tested.
     request = build_request(url, headers, method="HEAD")  # pragma: no cover
     opener = build_no_follow_opener()  # pragma: no cover
     return answer_head(
-        lambda: opener.open(request, timeout=timeout)  # pragma: no cover
+        lambda: opener.open(request, timeout=timeout)
     )  # pragma: no cover
 
 
 def get_no_follow_url(
     url: str, timeout: float, headers: Mapping[str, str]
 ) -> HeadAnswer:
-    """GET `url` as `head_url` HEADs it: no redirect followed, and no body read.
-
-    For a site whose front end refuses HEAD but still answers a GET with the same
-    redirect. The answer, the errors and the refusals are `head_url`'s, and the
-    response is closed once its status and headers are in, so a 2xx's body is
-    never read: only what the server sent before the close crosses the wire.
-    """
+    """GET `url` without following redirects or reading a body (for HEAD-refusing hosts)."""
     # Not covered: the real network seam, for `head_url`'s reason above.
     request = build_request(url, headers, method="GET")  # pragma: no cover
     opener = build_no_follow_opener()  # pragma: no cover
     return answer_head(
-        lambda: opener.open(request, timeout=timeout)  # pragma: no cover
+        lambda: opener.open(request, timeout=timeout)
     )  # pragma: no cover

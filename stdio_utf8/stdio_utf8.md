@@ -42,18 +42,26 @@ neither.
 
 ```python
 from stdio_utf8 import (
-    CAPTURE_ERRORS, ENCODING, ESCAPE_ERRORS, EscapingArgumentParser,
-    force_utf8_streams, print_escaped, printable, spell_unsafe,
+    CAPTURE_ERRORS,
+    ENCODING,
+    ESCAPE_ERRORS,
+    EscapingArgumentParser,
+    force_utf8_streams,
+    print_escaped,
+    printable,
+    spell_unsafe,
 )
 
-force_utf8_streams(sys.stdout, sys.stderr)   # -> the stream names actually changed
-print_escaped(f"tool: {line}", sys.stderr)    # one message line; never raises on a surrogate
-EscapingArgumentParser(prog=...)             # argparse, every message escaped
-printable(text)                               # the escape alone, for a message printed elsewhere
-spell_unsafe(text)                            # controls and bidi marks as escapes, for a terminal
-ENCODING                                      # "utf-8", both directions
-CAPTURE_ERRORS                                # "replace", child captures only
-ESCAPE_ERRORS                                 # "backslashreplace", stderr and messages
+force_utf8_streams(sys.stdout, sys.stderr)  # -> the stream names actually changed
+print_escaped(
+    f"tool: {line}", sys.stderr
+)  # one message line; never raises on a surrogate
+EscapingArgumentParser(prog=...)  # argparse, every message escaped
+printable(text)  # the escape alone, for a message printed elsewhere
+spell_unsafe(text)  # controls and bidi marks as escapes, for a terminal
+ENCODING  # "utf-8", both directions
+CAPTURE_ERRORS  # "replace", child captures only
+ESCAPE_ERRORS  # "backslashreplace", stderr and messages
 ```
 
 `force_utf8_streams` reconfigures each argument to UTF-8 and returns the names it changed. The

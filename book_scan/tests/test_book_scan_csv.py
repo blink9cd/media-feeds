@@ -131,6 +131,8 @@ class ParseFieldTest(unittest.TestCase):
     def _one(self, **values: str) -> book_scan.BookRecord:
         """The single record a one-row export parses to."""
         values.setdefault("Book_Id", "8200001")
+        values.setdefault("Title", "T")
+        values.setdefault("Author", "A")
         values.setdefault("Date_Read", "2026/01/02")
         values.setdefault("Exclusive_Shelf", "read")
         records = book_scan.parse_library_export(_export(_row(**values)), "read")
@@ -157,6 +159,23 @@ class ParseFieldTest(unittest.TestCase):
         )
         self.assertEqual(record["year"], "1901")
         self.assertIsNone(self._one(Original_Publication_Year="19O0")["year"])
+        for zero in ("0", "-0", "0000", "-0000"):
+            with self.subTest(year=zero):
+                self.assertIsNone(self._one(Original_Publication_Year=zero)["year"])
+
+    def test_a_row_with_blank_title_or_author_is_skipped(self) -> None:
+        for title, author in (("", "An Author"), ("A Title", "   "), ("", "")):
+            with self.subTest(title=title, author=author):
+                row = _row(
+                    Book_Id="8200009",
+                    Title=title,
+                    Author=author,
+                    Date_Read="2026/01/02",
+                    Exclusive_Shelf="read",
+                )
+                self.assertEqual(
+                    book_scan.parse_library_export(_export(row), "read"), []
+                )
 
     def test_a_year_is_carried_through_stripped(self) -> None:
         self.assertEqual(self._one(Original_Publication_Year=" 1847 ")["year"], "1847")
@@ -180,14 +199,24 @@ class ParseFieldTest(unittest.TestCase):
             with self.subTest(book_id=book_id):
                 text = _export(
                     _row(
-                        Book_Id=book_id, Date_Read="2026/01/02", Exclusive_Shelf="read"
+                        Book_Id=book_id,
+                        Title="T",
+                        Author="A",
+                        Date_Read="2026/01/02",
+                        Exclusive_Shelf="read",
                     )
                 )
                 self.assertEqual(book_scan.parse_library_export(text, "read")[0][1], "")
 
     def test_a_book_id_is_stripped(self) -> None:
         text = _export(
-            _row(Book_Id=" 8200002 ", Date_Read="2026/01/02", Exclusive_Shelf="read")
+            _row(
+                Book_Id=" 8200002 ",
+                Title="T",
+                Author="A",
+                Date_Read="2026/01/02",
+                Exclusive_Shelf="read",
+            )
         )
         self.assertEqual(book_scan.parse_library_export(text, "read")[0][1], "8200002")
 
@@ -205,6 +234,7 @@ class ParseShapeTest(unittest.TestCase):
                 _row(
                     Book_Id="8200003",
                     Title="T",
+                    Author="A",
                     Date_Read="2026/01/02",
                     Exclusive_Shelf="read",
                 )
@@ -223,7 +253,13 @@ class ParseShapeTest(unittest.TestCase):
         self.assertEqual(book_scan.parse_library_export(text, "read"), [])
 
     def test_a_long_row_ignores_its_extra_fields(self) -> None:
-        row = _row(Book_Id="8200005", Date_Read="2026/01/02", Exclusive_Shelf="read")
+        row = _row(
+            Book_Id="8200005",
+            Title="T",
+            Author="A",
+            Date_Read="2026/01/02",
+            Exclusive_Shelf="read",
+        )
         records = book_scan.parse_library_export(_export(row + ",extra,fields"), "read")
         self.assertEqual(records[0][1], "8200005")
 
@@ -231,7 +267,13 @@ class ParseShapeTest(unittest.TestCase):
         self.assertEqual(book_scan.parse_library_export(_HEADER + "\n", "read"), [])
 
     def test_blank_lines_are_skipped(self) -> None:
-        row = _row(Book_Id="8200006", Date_Read="2026/01/02", Exclusive_Shelf="read")
+        row = _row(
+            Book_Id="8200006",
+            Title="T",
+            Author="A",
+            Date_Read="2026/01/02",
+            Exclusive_Shelf="read",
+        )
         records = book_scan.parse_library_export(_export("", row, ""), "read")
         self.assertEqual([book_id for _, book_id in records], ["8200006"])
 
@@ -306,8 +348,8 @@ class ParsePropertyTest(unittest.TestCase):
             return
         for record, book_id in records:
             self.assertEqual(set(record), _RECORD_KEYS)
-            self.assertIsInstance(record["title"], str)
-            self.assertIsInstance(record["author"], str)
+            self.assertTrue(record["title"])
+            self.assertTrue(record["author"])
             read = record["read"]
             # The export dates every row it keeps; only a widget record is undated.
             assert read is not None
@@ -423,11 +465,20 @@ class ReadLibraryExportTest(unittest.TestCase):
         path = self.folder / "export.csv"
         path.write_text(_FIXTURE, encoding="utf-8", newline="\n")
         refusal = PermissionError(13, "Permission denied", str(path))
-        with mock.patch.object(Path, "read_bytes", side_effect=refusal):
+        with mock.patch.object(Path, "open", side_effect=refusal):
             with self.assertRaises(ValueError) as caught:
                 book_scan.read_library_export(self.folder, "read")
         self.assertEqual(str(caught.exception), "export.csv: Permission denied")
         self.assertNotIn(str(self.folder), str(caught.exception))
+
+    def test_an_oversized_export_is_refused(self) -> None:
+        import goodreads_csv
+
+        path = self.folder / "huge.csv"
+        path.write_bytes(b"x" * 16)
+        with mock.patch.object(goodreads_csv, "MAX_EXPORT_BYTES", 8):
+            with self.assertRaisesRegex(ValueError, r"huge\.csv: file exceeds 8 bytes"):
+                book_scan.read_library_export(self.folder, "read")
 
 
 if __name__ == "__main__":

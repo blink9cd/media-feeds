@@ -43,6 +43,7 @@ _NO_BOOK_FEED = (
 _C1_TITLE_FEED = (
     b'<rss version="2.0"><channel><item>'
     b"<title>A Book&#155;0m</title>"
+    b"<author_name>An Author</author_name>"
     b"<user_read_at>Sun, 30 Aug 2026 09:00:00 +0000</user_read_at>"
     b"</item></channel></rss>"
 )

@@ -311,13 +311,15 @@ the https half of the rule the shared `bounded_fetch` library holds for the feed
 adapters, kept here because this module depends on nothing outside its own folder (*Why
 this is its own folder*). It also refuses a backslash anywhere in the netloc, as that
 library does, since `urlsplit` reads one as a host character and a browser reads it as
-`/`. It leaves out four of that library's refusals. It does not refuse userinfo or an
+`/`. It leaves out five of that library's refusals. It does not refuse userinfo or an
 unreadable port, since this fetch sends no header worth guarding.
-Nor does it refuse any raw whitespace or Unicode `C*` character in the URL, or a host or
+Nor does it refuse any raw whitespace or Unicode `C*` character in the URL, a host or
 text that cannot be sent as written (a `%` in the host, a host that does not encode as
-IDNA, a non-ASCII host, path or query): those two are deliberate known differences, left
-out on purpose and pinned case by case by `tests/test_fetch_parity.py`, rather than hops
-this copy guards.
+IDNA, a non-ASCII host, path or query), or a non-public literal IP host (which
+`bounded_fetch`'s default `redirect_validator`, `is_public_redirect_target`, refuses):
+these are deliberate known differences, left out on purpose rather than hops this copy
+guards, with the four URL-shape differences pinned case by case by
+`tests/test_fetch_parity.py`.
 `tests/test_artwork_redirect.py` proves it through the real opener, with urllib's https
 and http handlers scripted so nothing reaches a socket.
 
@@ -328,10 +330,11 @@ rule must match `https_url_or_none` on every case, the redirect cases included. 
 readers must agree on every case, a chunk landing exactly at the deadline included
 (kept, by both: only one landing after it is refused); only the deadline's value
 differs, and the test passes both the same one. The handlers must agree on every follow
-and refuse case the test lists. On the four known differences above (userinfo, an
+and refuse case the test lists. On the four URL-shape differences above (userinfo, an
 unreadable port, any raw whitespace or Unicode `C*` character, and a host or text that
-cannot be sent as written), the copy follows and the library refuses, and each is
-asserted so a change
+cannot be sent as written), the copy follows and the library refuses (and `bounded_fetch`'s
+default `redirect_validator`, `is_public_redirect_target`, also refuses non-public literal
+IP hosts), and each URL-shape difference is asserted so a change
 on either side shows up. The test puts `bounded_fetch` on its path from the one place
 this repository vendors it, directly under the root.
 

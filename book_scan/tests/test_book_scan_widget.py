@@ -213,6 +213,10 @@ class WidgetPropertyTest(unittest.TestCase):
             self.assertTrue(record["title"] and record["author"])
             self.assertTrue(book_id == "" or book_id.isascii() and book_id.isdigit())
 
+    def test_widget_html_decodes_js_escapes(self) -> None:
+        raw = rb"var widget_code = 'a\nb\rc\td\/e\"f\'g\\h\u00e9i\x41j\qk';"
+        self.assertEqual(book_scan.widget_html(raw), "a\nb\rc\td/e\"f'g\\h\u00e9iAjqk")
+
 
 if __name__ == "__main__":
     unittest.main()

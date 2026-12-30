@@ -302,7 +302,7 @@ def locate_toolbox(
     uid = user_id()
     if option:
         return _named_toolbox(option, "--toolbox", uid)
-    named = environ.get(TOOLBOX_ENV)
+    named = (environ.get(TOOLBOX_ENV) or "").strip()
     if named:
         return _named_toolbox(named, TOOLBOX_ENV, uid)
     for ancestor in search_folders(start, Path.home() if home is None else home):
@@ -332,10 +332,15 @@ def import_toolbox(root: Path) -> ToolboxModules:
             recently_added=importlib.import_module(_RECENTLY_ADDED),
             album_stats=importlib.import_module(_ALBUM_STATS),
         )
-    except ImportError as exc:
+    except (ImportError, SyntaxError, OSError) as exc:
+        detail = (
+            exc.name
+            if isinstance(exc, ImportError) and exc.name
+            else type(exc).__name__
+        )
         raise ToolboxNotFoundError(
             "the apple-music-toolbox did not import: "
-            f"{exc.name or type(exc).__name__}; check that checkout is complete, or "
+            f"{detail}; check that checkout is complete, or "
             f"{_HOW_TO_POINT_AT_IT}"
         ) from exc
 

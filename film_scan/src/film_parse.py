@@ -83,6 +83,10 @@ def diary_entries(items: list[ET.Element]) -> list[ET.Element]:
     ]
 
 
+#: Maximum valid Letterboxd star rating.
+_MAX_RATING = 5.0
+
+
 def _rating(item: ET.Element) -> float | None:
     """The member's rating, or None when the film was logged unrated.
 
@@ -107,7 +111,7 @@ def _rating(item: ET.Element) -> float | None:
         return None
     if not math.isfinite(value):
         return None
-    if value:
+    if 0.0 < value <= _MAX_RATING:
         return value
     return None
 

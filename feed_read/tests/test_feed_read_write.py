@@ -219,3 +219,21 @@ class TestWriteRecords(unittest.TestCase):
         self.assertEqual(
             json.loads(out.read_text(encoding="utf-8")), [{"title": "One"}]
         )
+
+    def test_read_bounded_file_reads_within_limit(self) -> None:
+        sample = self.root / "feed.xml"
+        sample.write_bytes(b"hello")
+        self.assertEqual(feed_read.read_bounded_file(sample, limit=5), b"hello")
+
+    def test_read_bounded_file_refuses_file_over_limit(self) -> None:
+        sample = self.root / "huge.xml"
+        sample.write_bytes(b"abcdef")
+        with self.assertRaisesRegex(ValueError, r"huge\.xml: file exceeds 5 bytes"):
+            feed_read.read_bounded_file(sample, limit=5)
+
+    def test_read_bounded_file_reports_oserror_by_name_only(self) -> None:
+        missing = self.root / "secret-dir" / "missing.xml"
+        with self.assertRaises(ValueError) as caught:
+            feed_read.read_bounded_file(missing)
+        self.assertIn("missing.xml", str(caught.exception))
+        self.assertNotIn("secret-dir", str(caught.exception))

@@ -92,7 +92,9 @@ class TestNewestFilmsProperties(unittest.TestCase):
             self.assertTrue(record["title"])
             dt.date.fromisoformat(record["watched"])
             rating = record["rating"]
-            self.assertTrue(rating is None or (math.isfinite(rating) and rating != 0))
+            self.assertTrue(
+                rating is None or (math.isfinite(rating) and 0.0 < rating <= 5.0)
+            )
         # The record file is strict JSON: a NaN or infinity would break the page's parse.
         json.dumps(records, allow_nan=False)
 

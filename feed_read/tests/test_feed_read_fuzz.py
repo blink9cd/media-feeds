@@ -82,7 +82,7 @@ _ENTITY_LIKE = st.sampled_from(
         "<!-- c -->",
         "<?pi x?>",
         "\x85",
-        " ",
+        "\u2028",
         "￾",
     ]
 )

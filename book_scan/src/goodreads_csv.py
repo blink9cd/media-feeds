@@ -42,6 +42,9 @@ REQUIRED_EXPORT_COLUMNS = (
 #: The suffix an export file carries, compared case-blind.
 EXPORT_SUFFIX = ".csv"
 
+#: Maximum CSV export size read from disk (16 MiB).
+MAX_EXPORT_BYTES = 16 * 1024 * 1024
+
 _BOM = "\ufeff"
 
 #: A whole-star rating 1-5, written bare or with a zero fraction (`4`, `4.0`): the
@@ -77,7 +80,7 @@ def _year(original: str, published: str) -> str | None:
     Publication Year; Year Published (this edition's) is the fallback.
     """
     for value in (original.strip(), published.strip()):
-        if _YEAR.fullmatch(value):
+        if _YEAR.fullmatch(value) and int(value) != 0:
             return value
     return None
 
@@ -111,9 +114,13 @@ def _candidate(row: dict[str, str]) -> Candidate | None:
     read = _date(row["Date Read"]) or _date(row["Date Added"])
     if read is None:
         return None
+    title = row["Title"].strip()
+    author = row["Author"].strip()
+    if not title or not author:
+        return None
     record = BookRecord(
-        title=row["Title"].strip(),
-        author=row["Author"].strip(),
+        title=title,
+        author=author,
         year=_year(row["Original Publication Year"], row["Year Published"]),
         rating=_rating(row["My Rating"]),
         read=read.isoformat(),
@@ -188,9 +195,14 @@ def read_library_export(folder: Path, shelf: str) -> list[Candidate]:
     """
     path = newest_export(folder)
     try:
-        text = path.read_bytes().decode("utf-8-sig")
+        with path.open("rb") as handle:
+            raw = handle.read(MAX_EXPORT_BYTES + 1)
     except OSError as exc:
         raise ValueError(f"{path.name}: {exc.strerror}") from exc
+    if len(raw) > MAX_EXPORT_BYTES:
+        raise ValueError(f"{path.name}: file exceeds {MAX_EXPORT_BYTES} bytes")
+    try:
+        text = raw.decode("utf-8-sig")
     except UnicodeDecodeError as exc:
         raise ValueError(f"{path.name}: not UTF-8 text") from exc
     try:

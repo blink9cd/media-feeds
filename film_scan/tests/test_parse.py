@@ -96,7 +96,7 @@ class TestNewestFilms(unittest.TestCase):
         # bare tokens NaN and Infinity, which are not JSON: the page's JSON.parse
         # would then fail on the whole record file and every film card would
         # disappear. A value that is not a number is not a rating.
-        for raw in ("nan", "inf", "-inf"):
+        for raw in ("nan", "inf", "-inf", "-1.0", "5.5", "10"):
             with self.subTest(raw=raw):
                 item = ET.fromstring(
                     '<item xmlns:letterboxd="https://letterboxd.com">'

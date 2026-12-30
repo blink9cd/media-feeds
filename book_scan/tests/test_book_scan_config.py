@@ -173,6 +173,162 @@ class BookScanConfigTest(unittest.TestCase):
             self.assertEqual(code, 2)
             self.assertIn("config", stderr.getvalue().lower())
 
+    def test_explicit_empty_user_id_exits_2(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            for value in ("", "   "):
+                with self.subTest(value=value):
+                    stderr = io.StringIO()
+                    with (
+                        mock.patch.dict(
+                            os.environ,
+                            {
+                                book_scan.USER_ID_ENV: "99999",
+                                "HOME": tmp,
+                                "USERPROFILE": tmp,
+                            },
+                            clear=True,
+                        ),
+                        contextlib.redirect_stderr(stderr),
+                        self.assertRaises(SystemExit) as ctx,
+                    ):
+                        book_scan.main(
+                            ["--user-id", value, "--no-cover-lookup"],
+                            fetch=_no_fetch,
+                            cover_fetch=_no_fetch,
+                        )
+                    self.assertEqual(ctx.exception.code, 2)
+                    self.assertIn("must not be empty", stderr.getvalue())
+
+    def test_explicit_empty_key_exits_2_and_whitespace_env_falls_back(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for value in ("", "   "):
+                with self.subTest(value=value):
+                    stderr = io.StringIO()
+                    with (
+                        mock.patch.dict(
+                            os.environ,
+                            {
+                                book_scan.USER_ID_ENV: "99999",
+                                "HOME": tmp,
+                                "USERPROFILE": tmp,
+                            },
+                            clear=True,
+                        ),
+                        contextlib.redirect_stderr(stderr),
+                        self.assertRaises(SystemExit) as ctx,
+                    ):
+                        book_scan.main(
+                            [
+                                "--source",
+                                "rss",
+                                "--key",
+                                value,
+                                "--no-cover-lookup",
+                            ],
+                            fetch=_no_fetch,
+                            cover_fetch=_no_fetch,
+                        )
+                    self.assertEqual(ctx.exception.code, 2)
+                    self.assertIn("must not be empty", stderr.getvalue())
+
+            cfg_path = root / "config.toml"
+            out_file = root / "books.json"
+            feed_read.write_config(
+                cfg_path,
+                feed_read.MediaFeedsConfig(
+                    book_user_id="111",
+                    book_source="rss",
+                    book_key="cfg-key",
+                ),
+            )
+            seen_urls: list[str] = []
+
+            def capture_fetch(url: str, timeout: float) -> bytes:
+                del timeout
+                seen_urls.append(url)
+                return _SHELF
+
+            with (
+                mock.patch.dict(os.environ, {book_scan.KEY_ENV: "   "}, clear=True),
+                contextlib.redirect_stdout(io.StringIO()),
+                contextlib.redirect_stderr(io.StringIO()),
+            ):
+                code = book_scan.main(
+                    [
+                        "--config",
+                        str(cfg_path),
+                        "--output",
+                        str(out_file),
+                        "--no-cover-lookup",
+                    ],
+                    fetch=capture_fetch,
+                    cover_fetch=_no_fetch,
+                )
+            self.assertEqual(code, 0)
+            self.assertIn("key=cfg-key", seen_urls[0])
+
+    def test_whitespace_only_source_and_csv_dir_env_fall_back_to_config(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            csv_dir = root / "exports"
+            csv_dir.mkdir()
+            (csv_dir / "goodreads_library_export.csv").write_text(
+                _CSV_TEXT, encoding="utf-8", newline="\n"
+            )
+            out_file = root / "books.json"
+            cfg_path = root / "config.toml"
+            feed_read.write_config(
+                cfg_path,
+                feed_read.MediaFeedsConfig(
+                    book_source="csv",
+                    book_csv_dir=str(csv_dir),
+                ),
+            )
+            with (
+                mock.patch.dict(
+                    os.environ,
+                    {
+                        book_scan.SOURCE_ENV: "   ",
+                        book_scan.CSV_DIR_ENV: " \t ",
+                    },
+                    clear=True,
+                ),
+                contextlib.redirect_stdout(io.StringIO()),
+                contextlib.redirect_stderr(io.StringIO()),
+            ):
+                code = book_scan.main(
+                    [
+                        "--config",
+                        str(cfg_path),
+                        "--output",
+                        str(out_file),
+                        "--no-cover-lookup",
+                    ],
+                    fetch=_no_fetch,
+                    cover_fetch=_no_fetch,
+                )
+            self.assertEqual(code, 0)
+            self.assertTrue(out_file.is_file())
+
+            stderr = io.StringIO()
+            with (
+                mock.patch.dict(
+                    os.environ,
+                    {book_scan.SOURCE_ENV: " csv "},
+                    clear=True,
+                ),
+                contextlib.redirect_stderr(stderr),
+                self.assertRaises(SystemExit) as ctx,
+            ):
+                book_scan.main(
+                    ["--config", str(cfg_path), "--no-cover-lookup"],
+                    fetch=_no_fetch,
+                    cover_fetch=_no_fetch,
+                )
+            self.assertEqual(ctx.exception.code, 2)
+            self.assertIn(book_scan.SOURCE_ENV, stderr.getvalue())
+
 
 if __name__ == "__main__":  # pragma: no cover - test entry point
     unittest.main()

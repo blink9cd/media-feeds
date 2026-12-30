@@ -436,5 +436,16 @@ class MediaFeedsSetupDoctorTest(unittest.TestCase):
                         )
 
 
+def load_tests(
+    loader: unittest.TestLoader, tests: unittest.TestSuite, _pattern: str | None
+) -> unittest.TestSuite:
+    """Fold sibling tests/ suites into this module's unittest run."""
+    suite_dir = _HERE / "tests"
+    grouped = loader.discover(
+        str(suite_dir), pattern="test_*.py", top_level_dir=str(suite_dir)
+    )
+    return unittest.TestSuite([tests, grouped])
+
+
 if __name__ == "__main__":  # pragma: no cover - test entry point
     unittest.main()

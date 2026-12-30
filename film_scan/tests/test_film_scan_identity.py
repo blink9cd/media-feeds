@@ -179,15 +179,17 @@ class UsernameResolutionTest(unittest.TestCase):
         self.assertFalse(self.out.exists())
 
     def test_an_empty_env_var_counts_as_unset(self) -> None:
-        # `FILM_SCAN_USERNAME=` (sourced from a half-filled identities file) must not
-        # become a fetch of `https://letterboxd.com//rss/`.
-        with (
-            patch.dict(os.environ, {_ENV_NAME: ""}),
-            redirect_stderr(io.StringIO()),
-            self.assertRaises(SystemExit) as ctx,
-        ):
-            _main(["--output", str(self.out)], fetch=_explode_fetch)
-        self.assertEqual(ctx.exception.code, 2)
+        # `FILM_SCAN_USERNAME=` or whitespace-only (sourced from a half-filled identities
+        # file) must not become a fetch of `https://letterboxd.com//rss/`.
+        for value in ("", "   "):
+            with (
+                self.subTest(value=value),
+                patch.dict(os.environ, {_ENV_NAME: value}),
+                redirect_stderr(io.StringIO()),
+                self.assertRaises(SystemExit) as ctx,
+            ):
+                _main(["--output", str(self.out)], fetch=_explode_fetch)
+            self.assertEqual(ctx.exception.code, 2)
 
     def test_a_feed_file_run_still_needs_a_username_from_one_source(self) -> None:
         # A username is still required from one source although this path never reads

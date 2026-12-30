@@ -182,6 +182,23 @@ class TransitiveToolboxTrustTest(unittest.TestCase):
             apple_source.untrusted_reason(self.kit, None), "uses a symlink"
         )
 
+    def test_syntax_and_os_errors_during_import_surface_only_type(self) -> None:
+        import importlib
+
+        for exc in (
+            SyntaxError("bad syntax in /secret/path/mod.py"),
+            OSError("cannot read /secret/path/mod.py"),
+        ):
+            with self.subTest(exc=type(exc).__name__):
+                with (
+                    mock.patch.object(importlib, "import_module", side_effect=exc),
+                    self.assertRaises(apple_source.ToolboxNotFoundError) as raised,
+                ):
+                    apple_source.import_toolbox(self.kit)
+                message = str(raised.exception)
+                self.assertIn(f"did not import: {type(exc).__name__}", message)
+                self.assertNotIn("/secret/path", message)
+
 
 if __name__ == "__main__":
     unittest.main()

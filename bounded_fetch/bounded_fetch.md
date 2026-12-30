@@ -25,15 +25,17 @@ from bounded_fetch import (
     get_no_follow_url,
     head_url,
     https_url_or_none,
+    is_public_redirect_target,
     read_body,
 )
 
 https_url_or_none(url)  # url verbatim, or None when it may not be requested
+is_public_redirect_target(url, allow_loopback=False)  # False for non-public literal IPs
 build_request(url, headers)  # a urllib Request; ValueError for a refused URL or header
 build_request(url, headers, method="HEAD")  # the same, as a HEAD; no other method
 read_body(response)  # the whole body; ValueError past the cap, TimeoutError late
-build_opener(headers)  # urllib's opener; redirects only to https, headers in-origin
-fetch_url(url, timeout, headers)  # build_request -> build_opener().open -> read_body
+build_opener(headers, redirect_validator=None)  # https-only redirects, headers in-origin
+fetch_url(url, timeout, headers, redirect_validator=None)  # request -> open -> read_body
 build_no_follow_opener()  # urllib's opener, following no redirect at all
 answer_head(open_response)  # a HeadAnswer from a 2xx or 3xx; HTTPError otherwise
 head_url(url, timeout, headers)  # a HEAD through the no-follow opener -> HeadAnswer
@@ -151,15 +153,25 @@ hop. Left alone, a server could redirect a fetch onto plain http, or hand a call
 
 - `build_request` attaches the caller's headers with `Request.add_unredirected_header`,
   which the stock handler never copies to a redirect.
-- `build_opener(headers)`, which `fetch_url` opens through, strips `FileHandler`,
-  `FTPHandler`, and `DataHandler`, and installs a redirect handler that overrides
-  `http_error_302` (`301`, `303`, `307`, and `308`) to validate `Location` up front,
-  refuse any non-https or malformed target with `ValueError` without quoting the URL,
-  close the redirect response without an unbounded `fp.read()`, and re-attach the caller's
-  headers only when the target's scheme, host, and port match the redirecting request's.
-  A path moved on the same server (a trailing slash, a renamed feed) still gets the
-  User-Agent it may require; another host, or another port on the same host, gets none of
-  them.
+- `build_opener(headers, redirect_validator=None)`, which `fetch_url` opens through,
+  strips `FileHandler`, `FTPHandler`, and `DataHandler`, and installs a redirect handler
+  that overrides `http_error_302` (`301`, `303`, `307`, and `308`) to validate `Location`
+  up front, refuse any non-https or malformed target with `ValueError` without quoting the
+  URL, close the redirect response without an unbounded `fp.read()`, and re-attach the
+  caller's headers only when the target's scheme, host, and port match the redirecting
+  request's. A path moved on the same server (a trailing slash, a renamed feed) still gets
+  the User-Agent it may require; another host, or another port on the same host, gets none
+  of them.
+- `redirect_validator` defaults to `is_public_redirect_target`, which refuses redirects to
+  non-public literal IP addresses (loopback, private, link-local, multicast, reserved, and
+  unspecified IPv4/IPv6 addresses, including IPv4-mapped IPv6 and non-canonical IPv4 forms
+  normalized via `socket.inet_aton`) with `ValueError` without quoting the URL. Callers may
+  pass a custom `redirect_validator` (or `is_public_redirect_target(..., allow_loopback=True)`
+  for loopback test seams). **Residual limits:** `is_public_redirect_target` checks literal IP
+  hosts on redirect targets only; it does not perform DNS resolution (so a hostname resolving
+  to an internal IP or performing DNS rebinding is not blocked by literal-IP inspection alone)
+  and does not inspect the caller's initial hop, which relies on TLS certificate verification
+  and the caller's own URL validation.
 
 Which redirect status codes are followed at all is still urllib's: a 302 answering a
 `PUT`, say, is raised as `HTTPError` exactly as before, and redirect loop limits

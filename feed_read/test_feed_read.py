@@ -2,10 +2,8 @@
 """Aggregator for feed_read's grouped suites: bare-runnable, 100% branch.
 
 This file holds no tests of its own beyond its guards. The real suites live in the sibling
-``tests/`` directory, grouped by concern, because the suite outgrew the file-length bar and
-the standing rule is to decompose it rather than compress it: squeezing a suite to fit a line
-cap trades reviewability for a mechanical measurement, which is the opposite of what the cap is
-for. The layout pairs ``tests/`` with this ``test_<folder>.py`` aggregator, whose
+``tests/`` directory, grouped by concern to keep each test module small and reviewable.
+The layout pairs ``tests/`` with this ``test_<folder>.py`` aggregator, whose
 ``load_tests`` pulls in every suite there.
 
 Entry point assumptions: run bare, or under a coverage runner started from this folder with

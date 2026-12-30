@@ -98,7 +98,11 @@ class LocateToolboxTest(unittest.TestCase):
 
     def test_an_empty_environment_value_is_the_same_as_none(self) -> None:
         sibling = _make_toolbox(self.root / "apple_music_toolbox")
-        self.assertEqual(self._locate(None, {apple_source.TOOLBOX_ENV: ""}), sibling)
+        for value in ("", "   "):
+            with self.subTest(value=value):
+                self.assertEqual(
+                    self._locate(None, {apple_source.TOOLBOX_ENV: value}), sibling
+                )
 
     def test_the_search_finds_the_underscored_toolbox_beside_an_ancestor(self) -> None:
         sibling = _make_toolbox(self.root / "apple_music_toolbox")

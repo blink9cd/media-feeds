@@ -168,7 +168,7 @@ the parentheses hold the exit code alone. `<n>` days is the toolbox's own lookba
 window, read from it; a toolbox that does not name one gets `Music.app has nothing
 added within its lookback window`. A usable album row is one the toolbox's ranking
 keeps, and it drops a row with a date it cannot read or one dated in the future as
-well as an incomplete one (`recently_added.md`, in the apple_music_toolbox project).
+well as an incomplete one (`recently_added.md`, in the apple-music-toolbox project).
 An album's facts cannot tell an album missing from the library from a reply that
 does not parse without re-reading the toolbox's reply format, so that cause names
 both. A lookup that recorded nothing (a toolbox that never calls `run`) keeps the
@@ -195,7 +195,7 @@ newest track time as that album's added date, so `--source music --count 3` (and
 like `--source folder --count 3`. `auto` does not top up a short Music.app answer from
 the folder scan: naming fewer than `count` albums is still a genuine Music.app answer,
 not "nothing to say", and only an empty Music.app answer triggers the fallback. See
-`recently_added.md`, in the apple_music_toolbox project, for why the per-track-to-per-album collapse is a bug fix, not
+`recently_added.md`, in the apple-music-toolbox project, for why the per-track-to-per-album collapse is a bug fix, not
 an optimization: without it, a freshly added twelve-track album fills every slot with
 copies of itself the moment `--count` asks for more than one. One facts lookup and
 one artwork lookup run per album recorded, not once for the whole refresh.
@@ -227,7 +227,7 @@ year, and favorites), so `--source` picks both at once.
   folder scan of `--library` only if Music.app reports nothing, for any cause (not
   running, not scriptable, timed out, automation permission denied, or genuinely
   nothing added within its lookback window; see `recently_added.md`, in the
-  apple_music_toolbox project).
+  apple-music-toolbox project).
   A fallback caused by a denied automation permission (the `automation permission
   denied` cause) still scans the folder and, when it finds an album, writes its record,
   but the run exits `3` whether or not the folder held an album: a lost grant is never
@@ -258,7 +258,8 @@ holds both tool folders:
 
 1. **`--toolbox DIR`**, a folder named on the command line.
 2. **The `APPLE_MUSIC_TOOLBOX` environment variable**, naming the same folder.
-3. **An upward search** from this file's own location: every ancestor folder, the
+3. **`album_scan.toolbox` in the shared config file** (`~/.config/media_feeds/config.toml` or `--config`).
+4. **An upward search** from this file's own location: every ancestor folder, the
    nearest first and on up to the home folder (the last one searched; for a checkout
    outside the home folder, on up to the filesystem root), is checked for a child named
    `apple_music_toolbox` or `apple-music-toolbox`, both spellings at each level
@@ -316,7 +317,7 @@ and each has a trap:
 
 - **`music.favorited`** is Music.app's own Favorite flag (the heart), counted by the
   toolbox's `album_stats`. `music.rating>=N` counts instead the tracks whose
-  user-set star rating reaches N stars; `album_stats.md`, in the apple_music_toolbox
+  user-set star rating reaches N stars; `album_stats.md`, in the apple-music-toolbox
   project, explains why only a user rating counts: Music.app can derive a track
   rating from an album rating, which the listener never gave. The traps: the two are
   independent in Music.app (a track can be favorited and unrated, or rated five
@@ -576,7 +577,7 @@ reports the reissue year, and the fallback cannot correct that: it only fills an
 absence, because nothing can tell a wrong tag from a right one.
 
 `tracks` and `favorited` come from the source that named the album: from `album_stats`
-under Music.app (see `album_stats.md`, in the apple_music_toolbox project), or from
+under Music.app (see `album_stats.md`, in the apple-music-toolbox project), or from
 the album folder's files under the folder source (see "The folder source's facts"
 above). Both are `null` when the source could not be asked at all (Music.app absent,
 not running, not scriptable, or denied automation permission; an album folder with no
@@ -633,20 +634,20 @@ python album_scan.py [--source {folder,music,auto}] [--library LIBRARY]
 Every option is optional; run `--help` for the current default of each (this doc does
 not restate them, so it cannot drift from the parser):
 
-| Option                 | Required | Description                                                                          |
-| ---------------------- | -------- | ------------------------------------------------------------------------------------ |
-| `--source`             | no       | Where the albums and their facts come from: `folder`, `music`, or `auto`.            |
-| `--library`            | no       | Music library root, laid out as `Artist/Album/`. Ignored under `--source music`.     |
-| `--toolbox`            | no       | The apple-music-toolbox folder, for `music` and `auto`; see "Finding the toolbox".   |
-| `--count`              | no       | How many most-recently-added albums to record; see the section above.                |
-| `--config`             | no       | Shared TOML config file (defaults to `~/.config/media_feeds/config.toml`).           |
-| `--output`             | no       | Where the record(s) go: `-` is stdout. Missing parents are created; `~` is home.     |
-| `--artwork-px`         | no       | Cover-art edge length in pixels, at least one; `cover_art.md` has the why.           |
-| `--artwork-format`     | no       | Cover-art file format; webp is much smaller than jpg at the same size.               |
-| `--no-artwork`         | no       | Skip the cover-art lookup; record a null artwork URL instead of resolving one.       |
-| `--cover-report`       | no       | Also write each album's cover result as JSON; see "The cover report".                |
-| `--favorite-min-stars` | no       | Count tracks rated at least this many stars; see "The two favorites signals".        |
-| `--no-favorites`       | no       | Skip the favorites count; under Music.app the counts and year go with it.            |
+| Option                 | Required | Description                                                                                                                                                     |
+| ---------------------- | -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--source`             | no       | Where the albums and their facts come from: `folder`, `music`, or `auto`.                                                                                       |
+| `--library`            | no       | Music library root, laid out as `Artist/Album/` (falls back to `album_scan.library` in config). Ignored under `--source music`.                                 |
+| `--toolbox`            | no       | The apple-music-toolbox folder, for `music` and `auto` (falls back to `APPLE_MUSIC_TOOLBOX`, then `album_scan.toolbox`); see "Finding the toolbox".             |
+| `--count`              | no       | How many most-recently-added albums to record; see the section above.                                                                                           |
+| `--config`             | no       | Shared TOML config file (defaults to `~/.config/media_feeds/config.toml`).                                                                                      |
+| `--output`             | no       | Where the record(s) go: `-` is stdout (falls back to `paths.output_dir` in config). Missing parents are created; `~` is home.                                   |
+| `--artwork-px`         | no       | Cover-art edge length in pixels, at least one; `cover_art.md` has the why.                                                                                      |
+| `--artwork-format`     | no       | Cover-art file format; webp is much smaller than jpg at the same size.                                                                                          |
+| `--no-artwork`         | no       | Skip the cover-art lookup; record a null artwork URL instead of resolving one.                                                                                  |
+| `--cover-report`       | no       | Also write each album's cover result as JSON; see "The cover report".                                                                                           |
+| `--favorite-min-stars` | no       | Count tracks rated at least this many stars; see "The two favorites signals".                                                                                   |
+| `--no-favorites`       | no       | Skip the favorites count; under Music.app the counts and year go with it.                                                                                       |
 
 ## Worked example
 
@@ -657,7 +658,7 @@ real, captured command and output (a one-element JSON array, at this sample's de
 `--count` of one), and `cover_art/test_cover_art.py` /
 `cover_art/tests/test_live_artwork.py` for what covers the artwork lookup,
 and this tool's own `tests/test_source_selection.py` / `tests/test_live_music.py`
-for what covers the Music.app source (the apple_music_toolbox project's
+for what covers the Music.app source (the apple-music-toolbox project's
 `test_recently_added.py` covers the query itself).
 
 ## Running the test suite on a host with no network or no Music.app

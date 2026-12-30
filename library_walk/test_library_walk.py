@@ -481,6 +481,15 @@ class DropPropertyTest(DropCase):
             if beside.is_dir()
         )
 
+    def test_windows_junction_surrogate_and_oserror_skipped(self) -> None:
+        folder = self.library / "Band" / "Rec"
+        folder.mkdir(parents=True)
+        fake = mock.Mock(st_mode=0o040755, st_reparse_tag=0xA0000003)
+        with mock.patch.object(library_walk.os, "lstat", return_value=fake):
+            self.assertFalse(library_walk._is_real_dir(folder))
+        with mock.patch.object(library_walk.os, "lstat", side_effect=OSError("gone")):
+            self.assertFalse(library_walk._is_real_dir(folder))
+
 
 if __name__ == "__main__":
     unittest.main()

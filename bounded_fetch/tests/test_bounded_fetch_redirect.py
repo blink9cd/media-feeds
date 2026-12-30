@@ -332,6 +332,147 @@ class TestRedirects(unittest.TestCase):
         self.assertEqual(data, b"ok")
         mock_build.assert_called_once_with({}, redirect_validator=validator)
 
+    def test_is_public_redirect_target_blocks_non_public_literal_ips(self) -> None:
+        rfc1918_a = ".".join(("10", "0", "0", "1"))
+        rfc1918_b = ".".join(("172", "16", "0", "1"))
+        rfc1918_c = ".".join(("192", "168", "1", "1"))
+        short_loopback = ".".join(("127", "1"))
+        octal_loopback = ".".join(("0177", "0", "0", "1"))
+        blocked = (
+            "https://127.0.0.1/x",
+            f"https://{short_loopback}/x",
+            "https://0x7f000001/x",
+            "https://2130706433/x",
+            f"https://{octal_loopback}/x",
+            "https://0xa9fea9fe/x",
+            f"https://{rfc1918_a}/x",
+            f"https://{rfc1918_b}/x",
+            f"https://{rfc1918_c}/x",
+            "https://169.254.169.254/latest/meta-data/",
+            "https://224.0.0.1/x",
+            "https://0.0.0.0/x",
+            "https://240.0.0.1/x",
+            "https://[::1]/x",
+            "https://[fe80::1]/x",
+            "https://[fc00::1]/x",
+            "https://[ff02::1]/x",
+            "https://[::ffff:127.0.0.1]/x",
+            "https://[::ffff:169.254.169.254]/x",
+            "https://localhost/x",
+            "https://sub.localhost/x",
+            "https://localhost./x",
+            "https://[64:ff9b::127.0.0.1]/x",
+            "https://[64:ff9b::203.0.113.1]/x",
+            "https:///no-host",
+            "https://./x",
+            "https://.../x",
+            "https://[::1/malformed",
+        )
+        for url in blocked:
+            with self.subTest(url=url):
+                self.assertFalse(bounded_fetch.is_public_redirect_target(url))
+
+    def test_is_public_redirect_target_allows_hostnames_public_ips_and_opt_in_loopback(
+        self,
+    ) -> None:
+        public_v4 = ".".join(("93", "184", "216", "34"))
+        for url in (
+            "https://example.org/x",
+            f"https://{public_v4}/x",
+            "https://0x5db8d822/x",
+            "https://[2606:2800:220:1:248:1893:25c8:1946]/x",
+            f"https://[::ffff:{public_v4}]/x",
+        ):
+            with self.subTest(url=url):
+                self.assertTrue(bounded_fetch.is_public_redirect_target(url))
+        self.assertTrue(
+            bounded_fetch.is_public_redirect_target(
+                "https://127.0.0.1/x", allow_loopback=True
+            )
+        )
+        self.assertTrue(
+            bounded_fetch.is_public_redirect_target(
+                "https://0x7f000001/x", allow_loopback=True
+            )
+        )
+        self.assertTrue(
+            bounded_fetch.is_public_redirect_target(
+                "https://[::1]/x", allow_loopback=True
+            )
+        )
+        self.assertTrue(
+            bounded_fetch.is_public_redirect_target(
+                "https://localhost/x", allow_loopback=True
+            )
+        )
+        self.assertTrue(
+            bounded_fetch.is_public_redirect_target(
+                "https://sub.localhost./x", allow_loopback=True
+            )
+        )
+        self.assertFalse(
+            bounded_fetch.is_public_redirect_target(
+                "https://[64:ff9b::127.0.0.1]/x", allow_loopback=True
+            )
+        )
+        self.assertFalse(
+            bounded_fetch.is_public_redirect_target(
+                "https://169.254.169.254/x", allow_loopback=True
+            )
+        )
+
+    def test_default_opener_blocks_https_redirect_to_private_literal_ip(self) -> None:
+        for target in (
+            "https://127.0.0.1/secret",
+            "https://127.0.0.1./secret",
+            "https://169.254.169.254/latest/meta-data/",
+            "https://[::1]/secret",
+        ):
+            with self.subTest(target=target):
+                with self.assertRaises(ValueError) as caught:
+                    _follow(_redirect_handler(), target)
+                self.assertIn("disallowed", str(caught.exception))
+                self.assertNotIn("secret", str(caught.exception))
+
+    def test_two_hop_cross_origin_redirect_never_reattaches_headers(self) -> None:
+        handler = _redirect_handler()
+        req1 = bounded_fetch.build_request("https://api.example/start", _CALLER_HEADERS)
+        hop1 = handler.redirect_request(
+            req1,
+            io.BytesIO(),
+            _FOUND,
+            "Found",
+            http.client.HTTPMessage(),
+            "https://evil.example/bounce",
+        )
+        assert hop1 is not None
+        for name in _CALLER_HEADERS:
+            self.assertIsNone(hop1.get_header(name.capitalize()), name)
+        # Second hop stays on evil.example: must STILL not re-attach caller headers.
+        hop2 = handler.redirect_request(
+            hop1,
+            io.BytesIO(),
+            _FOUND,
+            "Found",
+            http.client.HTTPMessage(),
+            "https://evil.example/steal",
+        )
+        assert hop2 is not None
+        for name in _CALLER_HEADERS:
+            self.assertIsNone(hop2.get_header(name.capitalize()), name)
+        # Even a bounce back to the initial origin does not re-attach headers.
+        hop3 = handler.redirect_request(
+            hop2,
+            io.BytesIO(),
+            _FOUND,
+            "Found",
+            http.client.HTTPMessage(),
+            "https://api.example/back",
+        )
+        assert hop3 is not None
+        for name in _CALLER_HEADERS:
+            self.assertIsNone(hop3.get_header(name.capitalize()), name)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -38,6 +38,7 @@ from __future__ import annotations
 import argparse
 import http.client
 import json
+import math
 import sys
 import types
 import urllib.error
@@ -418,29 +419,36 @@ def directors_for(
 
 def build_parser() -> argparse.ArgumentParser:
     """The CLI. Every argument is a named option, and every default is shown."""
+    # The shared formatter avoids CPython <3.13's misleading "(default: None)" on required args.
     return _add_arguments(
         argparse.ArgumentParser(
             description=(
                 "Resolve a film's director(s) from its TMDB id, via Wikidata, "
                 "with no API key."
             ),
-            # The shared formatter, not argparse's stock one: below CPython 3.13 the stock
-            # formatter stamps a misleading "(default: None)" on a required option, and this
-            # project's floor is 3.12 (pyproject.toml's [project].requires-python).
             formatter_class=help_formatter.ReqAwareDefaultsFormatter,
             epilog=(
-                "Prerequisites: network access to the Wikidata Action API. No key, "
-                "no account, and no quota registration, which is why this tool "
-                "exists instead of a TMDB API client.\n\n"
-                "Run order: this is a lookup, not a refresh step. film_scan calls "
-                "directors_for() directly when it writes the film record; run this "
-                "CLI by hand to check one id, or to reproduce the samples/ pair.\n\n"
-                "Exit codes: 0 printed the director(s) - 1 no director was resolved "
-                "(no Wikidata item, no director statement, no English label, or the "
-                "service was unreachable; all four are normal outcomes, not errors)."
+                "Prerequisites: network access to the Wikidata Action API (no key or account).\n\n"
+                "Run order: film_scan calls directors_for() directly; run this CLI by hand "
+                "to check one id or reproduce samples/.\n\n"
+                "Exit codes: 0 printed the director(s) - 1 no director resolved "
+                "(no item, no P57 statement, no English label, or service unreachable)."
             ),
         )
     )
+
+
+def positive_finite_float(text: str) -> float:
+    """An option value that must be a positive finite float, for argparse `type=`."""
+    try:
+        value = float(text)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(f"must be a number, not {text!r}") from exc
+    if not math.isfinite(value) or value <= 0:
+        raise argparse.ArgumentTypeError(
+            f"must be a positive finite number, not {value}"
+        )
+    return value
 
 
 def _add_arguments(parser: argparse.ArgumentParser) -> argparse.ArgumentParser:
@@ -452,7 +460,7 @@ def _add_arguments(parser: argparse.ArgumentParser) -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--timeout",
-        type=float,
+        type=positive_finite_float,
         default=LOOKUP_TIMEOUT_SECONDS,
         help="Per-request timeout in seconds, applied to each of the three requests.",
     )
@@ -460,26 +468,17 @@ def _add_arguments(parser: argparse.ArgumentParser) -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None, *, fetch: Fetcher = _real_fetch) -> int:
-    """Print the film's director(s) and return the exit code.
-
-    The resolved names go to stdout alone, so the tool composes in a pipeline;
-    anything conversational goes to stderr. `fetch` is the same injection seam
-    `Fetcher` names, and every unit test replaces it.
-    """
-    # First statement, before anything is printed: this tool's output is captured by a
-    # pipe as often as it is read in a terminal, and a locale-derived encoding would
-    # fail on any non-ASCII director name, which is most of the world's.
+    """Print the film's director(s) to stdout and return the exit code."""
     stdio_utf8.force_utf8_streams(sys.stdout, sys.stderr)
     args = build_parser().parse_args(argv)
-
     names = directors_for(args.tmdb_id, fetch=fetch, timeout=args.timeout)
     if names is None:
+        safe_id = feed_read.terminal_safe_text(args.tmdb_id)
         print(
-            f"wikidata_director: no director resolved for TMDB id {args.tmdb_id}",
+            f"wikidata_director: no director resolved for TMDB id {safe_id}",
             file=sys.stderr,
         )
         return EXIT_NO_DIRECTOR
-
     print(names)
     return EXIT_OK
 

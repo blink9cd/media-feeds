@@ -2,8 +2,8 @@
 
 Private to `book_scan/`: the sibling `book_scan.py` primary script is this module's
 only importer, and re-exports everything `tests/` needs as `book_scan.<name>`. Moved
-here verbatim from `book_scan.py` when the library export became a second source, so
-the script stays under the file-length bar.
+here from `book_scan.py` when the library export became a second source, keeping the
+CLI entry point focused and reviewable.
 
 Picks the largest usable cover image out of each item's four size variants, reads a
 rating that uses "0" to mean "unrated", reads a publication year the feed gives as a
@@ -34,6 +34,9 @@ from goodreads_cover import PageLookup, no_page, usable_cover
 #: A rating a card can show: one ASCII digit from 1 to 5. The feed writes "0" for an unrated
 #: book, which this leaves out, so it maps to None with every other value outside the range.
 _RATING = re.compile(r"[1-5]", re.ASCII)
+
+#: Placeholder zero years (`0`, `-0`, `0000`) rejected by `_year`.
+_ZERO_YEAR = re.compile(r"-?0+", re.ASCII)
 
 
 def _cover(item: ET.Element) -> str | None:
@@ -88,7 +91,7 @@ def _year(item: ET.Element) -> str | None:
     `or None` hides its untested side the same way.
     """
     value = (item.findtext("book_published") or "").strip()
-    if value:
+    if value and _ZERO_YEAR.fullmatch(value) is None:
         return value
     return None
 
@@ -106,18 +109,17 @@ def _read_date(item: ET.Element) -> dt.date | None:
 
 
 def _record(item: ET.Element) -> BookRecord | None:
-    """One shelf item as a record, or None if it has no usable read date.
-
-    Title and author are taken as given (Goodreads always populates both on a real
-    shelf item, unlike the poster/rating fields, which genuinely vary); only a
-    missing read date drops the item, since a record with no date cannot be ranked.
-    """
+    """One shelf item as a record, or None without a date, title, and author."""
     read_date = _read_date(item)
     if read_date is None:
         return None
+    title = (item.findtext("title") or "").strip()
+    author = (item.findtext("author_name") or "").strip()
+    if not title or not author:
+        return None
     return BookRecord(
-        title=(item.findtext("title") or "").strip(),
-        author=(item.findtext("author_name") or "").strip(),
+        title=title,
+        author=author,
         year=_year(item),
         rating=_rating(item),
         read=read_date.isoformat(),

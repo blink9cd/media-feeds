@@ -183,6 +183,14 @@ class BookPageYearScopeTest(unittest.TestCase):
             self._year(_info("Published 2004") + _info("Published 2010")), "2004"
         )
 
+    def test_nested_same_tag_inside_publication_info_does_not_close_early(self) -> None:
+        body = (
+            '<div data-testid="publicationInfo">'
+            "<div>meta</div>First published September 16, 1987"
+            "</div>"
+        )
+        self.assertEqual(self._year(body), "1987")
+
 
 class FillFromPagesTest(unittest.TestCase):
     """`fill_from_pages`: a coverless record gains the page's cover, and a year if bare."""
